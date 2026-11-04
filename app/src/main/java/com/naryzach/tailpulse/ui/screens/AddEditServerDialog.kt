@@ -63,6 +63,7 @@ import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerType
 import com.naryzach.tailpulse.ui.theme.AccentOrange
 import com.naryzach.tailpulse.ui.theme.AccentPurple
+import com.naryzach.tailpulse.ui.theme.BgDark
 import com.naryzach.tailpulse.ui.theme.BorderDark
 import com.naryzach.tailpulse.ui.theme.PrimaryBlue
 import com.naryzach.tailpulse.ui.theme.SecondaryTeal
