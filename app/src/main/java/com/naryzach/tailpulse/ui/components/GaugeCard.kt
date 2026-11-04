@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.naryzach.tailpulse.ui.theme.AccentRed
@@ -55,7 +56,7 @@ fun MetricGaugeCard(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .background(SurfaceDark)
-            .padding(16.dp)
+            .padding(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -65,43 +66,49 @@ fun MetricGaugeCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp)
+                    .padding(end = 8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 6.dp)
+                    modifier = Modifier.padding(bottom = 4.dp)
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = gaugeColor,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = title,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Text(
                     text = value,
-                    fontSize = 19.sp,
-                    lineHeight = 24.sp,
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
-                    color = TextPrimary
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 if (subtitle.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = subtitle,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = TextMuted
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        color = TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -109,23 +116,23 @@ fun MetricGaugeCard(
             if (percentage != null) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(50.dp)
+                    modifier = Modifier.size(46.dp)
                 ) {
                     CircularProgressIndicator(
                         progress = { 1f },
-                        modifier = Modifier.size(50.dp),
+                        modifier = Modifier.size(46.dp),
                         color = SurfaceVariantDark,
-                        strokeWidth = 4.5.dp
+                        strokeWidth = 4.dp
                     )
                     CircularProgressIndicator(
                         progress = { progress },
-                        modifier = Modifier.size(50.dp),
+                        modifier = Modifier.size(46.dp),
                         color = gaugeColor,
-                        strokeWidth = 4.5.dp
+                        strokeWidth = 4.dp
                     )
                     Text(
                         text = "${percentage.toInt()}%",
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary

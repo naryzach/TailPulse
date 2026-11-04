@@ -167,6 +167,8 @@ def get_mac_metrics() -> dict:
     except Exception:
         pass
 
+    partitions.sort(key=lambda p: (-p.get("totalBytes", 0), p.get("mountpoint", "")))
+
     return {
         "hostname": platform.node(),
         "os": "macOS",
@@ -272,6 +274,8 @@ def get_linux_metrics() -> dict:
     except Exception:
         pass
 
+    partitions.sort(key=lambda p: (-p.get("totalBytes", 0), p.get("mountpoint", "")))
+
     return {
         "hostname": platform.node(),
         "os": "Linux",
@@ -348,6 +352,8 @@ def get_system_metrics() -> dict:
 
         os_name = "macOS" if platform.system() == "Darwin" else platform.system()
         os_version = platform.mac_ver()[0] if platform.system() == "Darwin" else platform.release()
+
+        disks.sort(key=lambda p: (-p.get("totalBytes", 0), p.get("mountpoint", "")))
 
         return {
             "hostname": platform.node(),

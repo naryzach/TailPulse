@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.naryzach.tailpulse.data.ConnectionMode
@@ -137,18 +139,22 @@ fun HostDetailScreen(
                             text = server.name,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "$detectedOs • ${server.host}",
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = themeColor
+                            color = themeColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                         Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                     }
                 },
@@ -156,13 +162,13 @@ fun HostDetailScreen(
                     LiveIndicator(
                         isLive = isLiveMode,
                         onToggle = onToggleLiveMode,
-                        modifier = Modifier.padding(end = 4.dp)
+                        modifier = Modifier.padding(end = 2.dp)
                     )
-                    IconButton(onClick = onRefresh) {
-                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = PrimaryBlue)
+                    IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
+                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = PrimaryBlue, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onEdit) {
-                        Icon(imageVector = Icons.Default.Settings, contentDescription = "Edit Configuration", tint = TextPrimary)
+                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                        Icon(imageVector = Icons.Default.Settings, contentDescription = "Edit Configuration", tint = TextPrimary, modifier = Modifier.size(20.dp))
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = BgDark)
@@ -408,39 +414,61 @@ fun HostDetailScreen(
                     }
                 }
             } else {
-                // Quick Gauges (CPU, Memory, Temp)
+                // Quick Gauges (CPU, Memory, Thermals, Uptime)
                 item {
                     val totalRamGb = (metrics.ramTotalBytes) / (1024f * 1024f * 1024f)
                     val usedRamGb = (metrics.ramUsedBytes) / (1024f * 1024f * 1024f)
                     val ramPct = if (totalRamGb > 0) (usedRamGb / totalRamGb * 100f) else 0f
-
                     val avgTemp = metrics.temperatures.map { it.tempCelsius }.average().toFloat().takeIf { !it.isNaN() }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        MetricGaugeCard(
-                            title = "CPU Load",
-                            value = String.format("%.1f%%", metrics.cpuUsagePercent),
-                            percentage = metrics.cpuUsagePercent,
-                            icon = Icons.Default.Memory,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricGaugeCard(
-                            title = "RAM",
-                            value = String.format("%.1f GB", usedRamGb),
-                            percentage = ramPct,
-                            icon = Icons.Default.Storage,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricGaugeCard(
-                            title = "Thermals",
-                            value = avgTemp?.let { String.format("%.0f°C", it) } ?: "Nominal",
-                            percentage = avgTemp?.let { (it / 100f * 100f) },
-                            icon = Icons.Default.Thermostat,
-                            modifier = Modifier.weight(1f)
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            MetricGaugeCard(
+                                title = "CPU Load",
+                                value = String.format("%.1f%%", metrics.cpuUsagePercent),
+                                percentage = metrics.cpuUsagePercent,
+                                icon = Icons.Default.Memory,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricGaugeCard(
+                                title = "RAM",
+                                value = String.format("%.1f GB", usedRamGb),
+                                percentage = ramPct,
+                                icon = Icons.Default.Storage,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (avgTemp != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                MetricGaugeCard(
+                                    title = "Thermals",
+                                    value = String.format("%.1f°C", avgTemp),
+                                    percentage = avgTemp.coerceIn(0f, 100f),
+                                    icon = Icons.Default.Thermostat,
+                                    subtitle = if (metrics.temperatures.isNotEmpty()) "${metrics.temperatures.size} sensors" else "",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val uptimeSec = metrics.uptimeSeconds
+                                val uptimeDays = uptimeSec / 86400
+                                val uptimeHours = (uptimeSec % 86400) / 3600
+                                val uptimeStr = if (uptimeSec > 0) "${uptimeDays}d ${uptimeHours}h" else "Active"
+                                MetricGaugeCard(
+                                    title = "Uptime",
+                                    value = uptimeStr,
+                                    percentage = null,
+                                    icon = Icons.Default.Sensors,
+                                    subtitle = "System running",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -561,7 +589,13 @@ fun HostDetailScreen(
                                 modifier = Modifier.padding(bottom = 14.dp)
                             )
 
-                            val partitions = metrics.partitions
+                            // Deterministically sort partitions: largest capacity first, then mountpoint alphabetically
+                            val partitions = remember(metrics.partitions) {
+                                metrics.partitions.sortedWith(
+                                    compareByDescending<com.naryzach.tailpulse.data.StoragePartition> { it.totalBytes }
+                                        .thenBy { it.mountpoint }
+                                )
+                            }
                             if (partitions.isEmpty()) {
                                 Text(text = "No partition data available", fontSize = 13.sp, color = TextMuted)
                             } else {

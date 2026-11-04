@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.naryzach.tailpulse.data.ConnectionMode
@@ -276,57 +278,63 @@ fun FleetStatsBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             StatItem(
                 label = "Nodes Online",
                 value = "$onlineCount / $totalCount",
-                color = if (onlineCount == totalCount && totalCount > 0) SecondaryTeal else AccentYellow
+                color = if (onlineCount == totalCount && totalCount > 0) SecondaryTeal else AccentYellow,
+                modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
                     .width(1.dp)
-                    .height(34.dp)
+                    .height(30.dp)
                     .background(BorderDark)
             )
             StatItem(
-                label = "VMs & Containers",
+                label = "VMs & LXCs",
                 value = "$totalGuests Active",
-                color = PrimaryBlue
+                color = PrimaryBlue,
+                modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
                     .width(1.dp)
-                    .height(34.dp)
+                    .height(30.dp)
                     .background(BorderDark)
             )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable(onClick = onOpenDiscovery)
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onOpenDiscovery)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Security,
                         contentDescription = null,
                         tint = AccentPurple,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = "Tailnet",
-                        fontSize = 15.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
-                        color = AccentPurple
+                        color = AccentPurple,
+                        maxLines = 1
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Auto-Scan",
-                    fontSize = 11.sp,
-                    color = TextSecondary
+                    fontSize = 10.sp,
+                    color = TextSecondary,
+                    maxLines = 1
                 )
             }
         }
@@ -334,20 +342,22 @@ fun FleetStatsBanner(
 }
 
 @Composable
-fun StatItem(label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+fun StatItem(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         Text(
             text = value,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            color = color
+            color = color,
+            maxLines = 1
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
-            fontSize = 11.sp,
-            color = TextSecondary
+            fontSize = 10.sp,
+            color = TextSecondary,
+            maxLines = 1
         )
     }
 }
@@ -370,7 +380,7 @@ fun UnconfiguredDeviceCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -391,14 +401,16 @@ fun UnconfiguredDeviceCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = device.cleanName,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
@@ -412,7 +424,9 @@ fun UnconfiguredDeviceCard(
                         text = "${device.tailscaleIpv4} • ${device.os}",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = TextMuted
+                        color = TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -421,11 +435,12 @@ fun UnconfiguredDeviceCard(
                 onClick = onConfigure,
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
                 shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 32.dp)
             ) {
                 Icon(imageVector = Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(13.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = "Add Keys", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(text = "Add Keys", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
@@ -498,7 +513,9 @@ fun ServerCard(
                             text = server.name,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -513,7 +530,9 @@ fun ServerCard(
                                 text = " • ${server.host}",
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = TextMuted
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -670,24 +689,33 @@ fun EmptyFleetState(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
                     onClick = onOpenDiscovery,
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                    contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Auto-Discover Tailnet")
+                    Icon(imageVector = Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Auto-Discover on Tailnet", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = onAddServer,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
+                    contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add Manually")
+                    Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Add Node Manually", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

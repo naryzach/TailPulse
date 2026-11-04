@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.naryzach.tailpulse.data.ConnectionMode
 import com.naryzach.tailpulse.data.ServerNode
@@ -62,9 +63,9 @@ fun MainContent(viewModel: FleetViewModel) {
     val tailscaleApiKey by viewModel.tailscaleApiKey.collectAsState()
     val tailscaleTailnet by viewModel.tailscaleTailnet.collectAsState()
 
-    var currentScreen by remember { mutableStateOf(Screen.FLEET) }
-    var showAddServerDialog by remember { mutableStateOf(false) }
-    var showDiscoveryDialog by remember { mutableStateOf(false) }
+    var currentScreen by rememberSaveable { mutableStateOf(Screen.FLEET) }
+    var showAddServerDialog by rememberSaveable { mutableStateOf(false) }
+    var showDiscoveryDialog by rememberSaveable { mutableStateOf(false) }
     var editingServer by remember { mutableStateOf<ServerNode?>(null) }
 
     val selectedServer = servers.find { it.id == selectedServerId }

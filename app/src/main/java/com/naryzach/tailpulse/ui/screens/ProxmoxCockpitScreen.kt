@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.naryzach.tailpulse.data.PveGuestItem
@@ -102,7 +103,7 @@ fun ProxmoxCockpitScreen(
     onGuestAction: (vmid: Int, isLxc: Boolean, action: String) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Overview", "VMs & LXCs", "Storage Pools")
+    val tabs = listOf("Overview", "Guests (${snapshot?.pveGuests?.size ?: 0})", "Storage")
 
     Scaffold(
         topBar = {
@@ -113,18 +114,22 @@ fun ProxmoxCockpitScreen(
                             text = server.name,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Proxmox VE Node: ${server.pveNodeName}",
+                            text = "Proxmox VE (${server.pveNodeName}) • ${server.host}",
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = AccentOrange
+                            color = AccentOrange,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                         Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                     }
                 },
@@ -132,13 +137,13 @@ fun ProxmoxCockpitScreen(
                     com.naryzach.tailpulse.ui.components.LiveIndicator(
                         isLive = isLiveMode,
                         onToggle = onToggleLiveMode,
-                        modifier = Modifier.padding(end = 4.dp)
+                        modifier = Modifier.padding(end = 2.dp)
                     )
-                    IconButton(onClick = onRefresh) {
-                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = PrimaryBlue)
+                    IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
+                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = PrimaryBlue, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(onClick = onEdit) {
-                        Icon(imageVector = Icons.Default.Settings, contentDescription = "Edit Configuration", tint = TextPrimary)
+                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                        Icon(imageVector = Icons.Default.Settings, contentDescription = "Edit Configuration", tint = TextPrimary, modifier = Modifier.size(20.dp))
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = BgDark)
@@ -717,12 +722,20 @@ fun GuestCard(
 
 @Composable
 fun ProxmoxStorageTab(storageList: List<PveStorageItem>) {
+    // Stably sort storage pools: largest capacity first, then pool name alphabetically
+    val sortedStorage = remember(storageList) {
+        storageList.sortedWith(
+            compareByDescending<PveStorageItem> { it.total }
+                .thenBy { it.storage }
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (storageList.isEmpty()) {
+        if (sortedStorage.isEmpty()) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -740,7 +753,7 @@ fun ProxmoxStorageTab(storageList: List<PveStorageItem>) {
                 }
             }
         } else {
-            items(storageList, key = { it.storage }) { pool ->
+            items(sortedStorage, key = { it.storage }) { pool ->
                 val usedGb = pool.used / (1024f * 1024f * 1024f)
                 val totalGb = pool.total / (1024f * 1024f * 1024f)
                 val freeGb = pool.avail / (1024f * 1024f * 1024f)

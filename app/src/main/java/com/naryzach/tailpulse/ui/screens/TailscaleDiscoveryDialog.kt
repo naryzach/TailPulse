@@ -137,8 +137,8 @@ fun TailscaleDiscoveryDialog(
                 OutlinedTextField(
                     value = tailnet,
                     onValueChange = { tailnet = it },
-                    label = { Text("Tailnet Name / Domain") },
-                    placeholder = { Text("e.g. your-tailnet.ts.net") },
+                    label = { Text("Tailnet Name (Optional)") },
+                    placeholder = { Text("e.g. your-tailnet.ts.net or leave blank") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -170,7 +170,7 @@ fun TailscaleDiscoveryDialog(
 
                 Button(
                     onClick = { onDiscover(apiKey, tailnet) },
-                    enabled = !isLoading && apiKey.isNotBlank() && tailnet.isNotBlank(),
+                    enabled = !isLoading && apiKey.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
                 ) {
