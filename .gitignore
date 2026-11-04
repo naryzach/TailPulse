@@ -12,3 +12,7 @@ local.properties
 keystore.properties
 /keystore/
 /out/
+
+__pycache__/
+*.pyc
+
