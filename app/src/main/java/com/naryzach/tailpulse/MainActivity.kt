@@ -17,7 +17,7 @@ import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerType
 import com.naryzach.tailpulse.ui.screens.AddEditServerDialog
 import com.naryzach.tailpulse.ui.screens.FleetScreen
-import com.naryzach.tailpulse.ui.screens.MacDetailScreen
+import com.naryzach.tailpulse.ui.screens.HostDetailScreen
 import com.naryzach.tailpulse.ui.screens.ProxmoxCockpitScreen
 import com.naryzach.tailpulse.ui.screens.SetupGuideScreen
 import com.naryzach.tailpulse.ui.screens.TailscaleDiscoveryDialog
@@ -28,7 +28,7 @@ import java.util.UUID
 enum class Screen {
     FLEET,
     PROXMOX_COCKPIT,
-    MAC_DETAIL,
+    HOST_DETAIL,
     GUIDE
 }
 
@@ -90,7 +90,7 @@ fun MainContent(viewModel: FleetViewModel) {
                         server.type == ServerType.PROXMOX && server.connectionMode == ConnectionMode.PROXMOX_API -> {
                             Screen.PROXMOX_COCKPIT
                         }
-                        else -> Screen.MAC_DETAIL
+                        else -> Screen.HOST_DETAIL
                     }
                 },
                 onAddServer = {
@@ -137,9 +137,9 @@ fun MainContent(viewModel: FleetViewModel) {
             }
         }
 
-        Screen.MAC_DETAIL -> {
+        Screen.HOST_DETAIL -> {
             if (selectedServer != null) {
-                MacDetailScreen(
+                HostDetailScreen(
                     server = selectedServer,
                     snapshot = snapshots[selectedServer.id],
                     isLiveMode = isLiveMode,

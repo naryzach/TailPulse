@@ -283,9 +283,10 @@ fun SetupGuideScreen(onBack: () -> Unit) {
 
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "To run as a permanent macOS login service: copy 'org.tailpulse.agent.plist' to ~/Library/LaunchAgents/ and load with launchctl.",
+                            text = "• macOS launchd daemon: Copy 'org.tailpulse.agent.plist' to ~/Library/LaunchAgents/ and load with launchctl.\n" +
+                                    "• Linux systemd service: Copy 'tailpulse-agent.service' to /etc/systemd/system/ and enable with systemctl.",
                             fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            lineHeight = 17.sp,
                             color = TextMuted
                         )
                     }

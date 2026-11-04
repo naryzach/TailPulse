@@ -1,0 +1,14 @@
+[Unit]
+Description=TailPulse Micro-Agent
+After=network.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/python3 /usr/local/bin/pulse_agent.py
+Restart=always
+RestartSec=3
+Environment=PULSE_PORT=9190
+
+[Install]
+WantedBy=multi-user.target

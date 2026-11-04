@@ -14,6 +14,7 @@ import com.naryzach.tailpulse.data.TailscaleDevice
 import com.naryzach.tailpulse.network.ProxmoxService
 import com.naryzach.tailpulse.network.PulseAgentService
 import com.naryzach.tailpulse.network.TailscaleService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.UUID
 
 class FleetViewModel(application: Application) : AndroidViewModel(application) {
@@ -241,17 +245,39 @@ class FleetViewModel(application: Application) : AndroidViewModel(application) {
                 ))
             }
         } else {
+            val probePorts = listOf(server.port, server.sshPort, 22, 3000, 80, 443)
+            val fallbackPing = probeHostReachable(server.host, probePorts)
             _snapshots.update { current ->
                 val prev = current[server.id]
+                val hostIsAlive = fallbackPing != null
                 current + (server.id to ServerHealthSnapshot(
                     serverId = server.id,
-                    isOnline = false,
-                    pingMs = 0,
-                    errorMessage = res.exceptionOrNull()?.localizedMessage ?: "Host / Agent offline",
+                    isOnline = hostIsAlive,
+                    pingMs = fallbackPing ?: 0,
+                    errorMessage = if (hostIsAlive) {
+                        "Host reachable (${fallbackPing}ms) • Agent awaiting startup on :${server.port}"
+                    } else {
+                        res.exceptionOrNull()?.localizedMessage ?: "Host / Agent offline"
+                    },
                     rawPulseMetrics = prev?.rawPulseMetrics
                 ))
             }
         }
+    }
+
+    private suspend fun probeHostReachable(host: String, ports: List<Int>): Long? = withContext(Dispatchers.IO) {
+        for (port in ports) {
+            if (port <= 0) continue
+            try {
+                val start = System.currentTimeMillis()
+                val socket = Socket()
+                socket.connect(InetSocketAddress(host, port), 800)
+                socket.close()
+                return@withContext (System.currentTimeMillis() - start).coerceAtLeast(1L)
+            } catch (_: Exception) {
+            }
+        }
+        null
     }
 
     private suspend fun pollSshHost(server: ServerNode) {
