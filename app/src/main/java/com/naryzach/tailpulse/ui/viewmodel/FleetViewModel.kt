@@ -202,13 +202,16 @@ class FleetViewModel(application: Application) : AndroidViewModel(application) {
                 ))
             }
         } else {
+            val fallbackPing = probeHostReachable(server.host, listOf(server.port, 8006, 22))
+            val baseErr = statusRes.exceptionOrNull()?.localizedMessage ?: "Failed to reach node"
             _snapshots.update { current ->
                 val prev = current[server.id]
+                val hostIsAlive = fallbackPing != null
                 current + (server.id to ServerHealthSnapshot(
                     serverId = server.id,
-                    isOnline = false,
-                    pingMs = 0,
-                    errorMessage = statusRes.exceptionOrNull()?.localizedMessage ?: "Failed to reach node",
+                    isOnline = hostIsAlive,
+                    pingMs = fallbackPing ?: 0,
+                    errorMessage = baseErr,
                     rawPveStatus = prev?.rawPveStatus,
                     pveGuests = prev?.pveGuests ?: emptyList(),
                     pveStorage = prev?.pveStorage ?: emptyList()

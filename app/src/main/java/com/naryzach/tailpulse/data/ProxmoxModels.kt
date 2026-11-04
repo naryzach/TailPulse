@@ -84,3 +84,69 @@ data class PveStorageItem(
     val total: Long = 0,
     val avail: Long = 0
 )
+
+@Serializable
+data class PveClusterNodeItem(
+    val node: String = "",
+    val status: String = "online",
+    val cpu: Double = 0.0,
+    val maxcpu: Int = 1,
+    val mem: Long = 0,
+    val maxmem: Long = 0,
+    val uptime: Long = 0
+)
+
+/**
+ * Normalizes and sanitizes Proxmox API token user & secret strings.
+ * Handles inputs like:
+ * - "tailpulse" -> "root@pam!tailpulse"
+ * - "PVEAPIToken=root@pam!tailpulse=UUID" -> ("root@pam!tailpulse", "UUID")
+ * - "root@pam!tailpulse=UUID" -> ("root@pam!tailpulse", "UUID")
+ * - Extra quotes, spaces, or missing @pam realms.
+ */
+fun sanitizeProxmoxToken(rawUser: String, rawSecret: String): Pair<String, String> {
+    var user = rawUser.trim().removeSurrounding("\"").removeSurrounding("'")
+    var secret = rawSecret.trim().removeSurrounding("\"").removeSurrounding("'")
+
+    // Check if either field contains the full PVEAPIToken string
+    val fullCandidate = when {
+        secret.contains("PVEAPIToken=") -> secret
+        user.contains("PVEAPIToken=") -> user
+        else -> ""
+    }
+
+    if (fullCandidate.isNotBlank()) {
+        val stripped = fullCandidate.substringAfter("PVEAPIToken=").trim()
+        val parts = stripped.split("=")
+        if (parts.size >= 2) {
+            user = parts[0].trim()
+            secret = parts.drop(1).joinToString("=").trim()
+        }
+    } else if (secret.contains("=") && secret.contains("!")) {
+        val parts = secret.split("=")
+        if (parts.size >= 2) {
+            user = parts[0].trim()
+            secret = parts.drop(1).joinToString("=").trim()
+        }
+    } else if (user.contains("=") && user.contains("!")) {
+        val parts = user.split("=")
+        if (parts.size >= 2) {
+            user = parts[0].trim()
+            secret = parts.drop(1).joinToString("=").trim()
+        }
+    }
+
+    // Normalize user/realm/token structure
+    if (!user.contains("@") && !user.contains("!")) {
+        user = if (user.isBlank()) "root@pam!tailpulse" else "root@pam!$user"
+    } else if (!user.contains("@") && user.contains("!")) {
+        val tokenName = user.substringAfter("!")
+        val userName = user.substringBefore("!").ifBlank { "root" }
+        user = "$userName@pam!$tokenName"
+    } else if (user.contains("@") && !user.contains("!")) {
+        user = "$user!tailpulse"
+    }
+
+    return Pair(user, secret)
+}
+

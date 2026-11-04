@@ -187,7 +187,12 @@ fun SetupGuideScreen(onBack: () -> Unit) {
                                     "1. Open Proxmox Web GUI (https://<proxmox-ip>:8006)\n" +
                                     "2. Go to Datacenter → Permissions → API Tokens → Add\n" +
                                     "3. User: 'root@pam', Token ID: 'tailpulse'\n" +
-                                    "4. Paste Token Secret (UUID) into TailPulse.\n\n" +
+                                    "4. CRITICAL: UNCHECK the \"Privilege Separation\" checkbox!\n" +
+                                    "   (If left checked, the token has zero permissions and Proxmox will reject requests with 'permission check failed').\n" +
+                                    "5. Click Add and paste the Token Secret UUID into TailPulse.\n\n" +
+                                    "Quick CLI Fix for Existing Token:\n" +
+                                    "Run in Proxmox Shell:\n" +
+                                    "pveum acl modify / -token 'root@pam!tailpulse' -role Administrator\n\n" +
                                     "Option B: Direct SSH Key / Password\n" +
                                     "1. When configuring the node, choose 'Direct SSH (Port 22)'\n" +
                                     "2. Paste your SSH private key (ed25519 or RSA) and set User 'root'\n" +

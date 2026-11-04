@@ -17,12 +17,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import com.naryzach.tailpulse.data.sanitizeProxmoxToken
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -389,7 +391,15 @@ fun AddEditServerDialog(
 
                             OutlinedTextField(
                                 value = tokenUser,
-                                onValueChange = { tokenUser = it },
+                                onValueChange = { input ->
+                                    if (input.contains("=") || input.contains("PVEAPIToken")) {
+                                        val (u, s) = sanitizeProxmoxToken(input, tokenSecret)
+                                        tokenUser = u
+                                        if (s.isNotBlank()) tokenSecret = s
+                                    } else {
+                                        tokenUser = input
+                                    }
+                                },
                                 label = { Text("Token ID") },
                                 placeholder = { Text("root@pam!tailpulse") },
                                 singleLine = true,
@@ -406,7 +416,15 @@ fun AddEditServerDialog(
 
                             OutlinedTextField(
                                 value = tokenSecret,
-                                onValueChange = { tokenSecret = it },
+                                onValueChange = { input ->
+                                    if (input.contains("=") || input.contains("PVEAPIToken")) {
+                                        val (u, s) = sanitizeProxmoxToken(tokenUser, input)
+                                        tokenUser = u
+                                        tokenSecret = s
+                                    } else {
+                                        tokenSecret = input
+                                    }
+                                },
                                 label = { Text("Token Secret (UUID)") },
                                 placeholder = { Text("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx") },
                                 singleLine = true,
@@ -418,6 +436,33 @@ fun AddEditServerDialog(
                                     unfocusedTextColor = TextPrimary
                                 )
                             )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Card(
+                                shape = RoundedCornerShape(8.dp),
+                                colors = CardDefaults.cardColors(containerColor = BgDark),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = AccentOrange,
+                                        modifier = Modifier.size(16.dp).padding(top = 1.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "CRITICAL PROXMOX SETTING:\nWhen creating the API token in Proxmox (Datacenter → Permissions → API Tokens → Add), make sure to UNCHECK the \"Privilege Separation\" checkbox. If left checked, the token has zero permissions and Proxmox returns 'permission check failed'.",
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
                         }
                     }
                 } else if (connectionMode == ConnectionMode.DIRECT_SSH) {
@@ -565,6 +610,12 @@ fun AddEditServerDialog(
                                 ConnectionMode.PULSE_AGENT -> AuthType.NONE
                             }
 
+                            val (sanitizedUser, sanitizedSecret) = if (connectionMode == ConnectionMode.PROXMOX_API) {
+                                sanitizeProxmoxToken(tokenUser, tokenSecret)
+                            } else {
+                                Pair(tokenUser.trim(), tokenSecret.trim())
+                            }
+
                             val finalNode = (initialServer ?: ServerNode(
                                 id = UUID.randomUUID().toString(),
                                 name = name.ifBlank { host },
@@ -579,8 +630,8 @@ fun AddEditServerDialog(
                                 connectionMode = connectionMode,
                                 authType = finalAuth,
                                 pveNodeName = pveNodeName.trim().ifBlank { "pve" },
-                                tokenUser = tokenUser.trim(),
-                                tokenSecret = tokenSecret.trim(),
+                                tokenUser = sanitizedUser,
+                                tokenSecret = sanitizedSecret,
                                 sshUser = sshUser.trim().ifBlank { "root" },
                                 sshPort = sshPortText.toIntOrNull() ?: 22,
                                 sshPrivateKey = sshPrivateKey.trim(),

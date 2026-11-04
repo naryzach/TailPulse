@@ -1,5 +1,9 @@
 package com.naryzach.tailpulse.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,12 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.ViewInAr
@@ -41,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -172,6 +180,7 @@ fun ProxmoxCockpitScreen(
 
 @Composable
 fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
+    val context = LocalContext.current
     val status = snapshot?.rawPveStatus
 
     LazyColumn(
@@ -179,152 +188,270 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            // Node Info Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark)
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        if (status == null) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        val isPermissionError = snapshot?.errorMessage?.contains("permission check", ignoreCase = true) == true ||
+                                snapshot?.errorMessage?.contains("403", ignoreCase = true) == true
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(AccentOrange.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isPermissionError) Icons.Default.Security else Icons.Default.Dns,
+                                    contentDescription = null,
+                                    tint = AccentOrange,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = if (isPermissionError) "Permission Check Failed (HTTP 403)" else "Proxmox Status Unavailable",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = if (snapshot?.isOnline == true) {
+                                        "Node Reachable (${snapshot.pingMs}ms) • API Token Issue"
+                                    } else {
+                                        "Connection / Authentication Error"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (snapshot?.isOnline == true) AccentYellow else AccentRed
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        if (isPermissionError) {
                             Text(
-                                text = status?.cpuinfo?.model?.ifBlank { "Proxmox VE Node" } ?: "Proxmox VE Node",
-                                fontSize = 16.sp,
-                                lineHeight = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "${status?.cpuinfo?.cpus ?: 0} Cores (${status?.cpuinfo?.sockets ?: 1} Socket) • ${status?.cpuinfo?.mhz ?: "0"} MHz",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
+                                text = "Your Proxmox API Token was rejected. When creating new API tokens in Proxmox VE, the 'Privilege Separation' checkbox is checked by default, which gives the token zero permissions.\n\n" +
+                                        "Two Ways to Fix in Proxmox:\n\n" +
+                                        "Option 1: Web GUI (Re-create without Privilege Separation)\n" +
+                                        "1. Open Proxmox (https://${server.host}:${server.port})\n" +
+                                        "2. Go to Datacenter → Permissions → API Tokens\n" +
+                                        "3. Remove and re-add your token (${server.tokenUser})\n" +
+                                        "4. CRITICAL: UNCHECK the \"Privilege Separation\" checkbox!\n" +
+                                        "5. Copy the new Secret UUID and update this server in TailPulse.\n\n" +
+                                        "Option 2: Proxmox Shell (One CLI Command)\n" +
+                                        "Run this in Proxmox Shell / SSH to grant Administrator role to the token:",
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
                                 color = TextSecondary
                             )
-                        }
-                        StatusBadge(isOnline = snapshot?.isOnline == true, pingMs = snapshot?.pingMs ?: 0)
-                    }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(text = "Kernel Version", fontSize = 11.sp, color = TextMuted)
-                            Spacer(modifier = Modifier.height(2.dp))
+                            val pveCliCmd = "pveum acl modify / -token '${server.tokenUser}' -role Administrator"
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = SurfaceVariantDark,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = pveCliCmd,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = SecondaryTeal,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("PVE Command", pveCliCmd))
+                                            Toast.makeText(context, "Command copied to clipboard", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy",
+                                            tint = PrimaryBlue,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
                             Text(
-                                text = status?.kversion?.split(" ")?.firstOrNull() ?: "Linux",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = TextPrimary
-                            )
-                        }
-                        Column {
-                            Text(text = "PVE Version", fontSize = 11.sp, color = TextMuted)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = status?.pveversion?.ifBlank { "Proxmox VE 8.x" } ?: "Proxmox VE",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = AccentOrange
-                            )
-                        }
-                        Column {
-                            Text(text = "Uptime", fontSize = 11.sp, color = TextMuted)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            val days = (status?.uptime ?: 0) / 86400
-                            val hours = ((status?.uptime ?: 0) % 86400) / 3600
-                            Text(
-                                text = "${days}d ${hours}h",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = TextPrimary
+                                text = snapshot?.errorMessage ?: "Unable to fetch status for node '${server.pveNodeName}'.",
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = AccentRed
                             )
                         }
                     }
                 }
             }
-        }
+        } else {
+            item {
+                // Node Info Card
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = status.cpuinfo.model.ifBlank { "Proxmox VE Node" },
+                                    fontSize = 16.sp,
+                                    lineHeight = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "${status.cpuinfo.cpus} Cores (${status.cpuinfo.sockets} Socket) • ${status.cpuinfo.mhz} MHz",
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = TextSecondary
+                                )
+                            }
+                            StatusBadge(isOnline = snapshot?.isOnline == true, pingMs = snapshot?.pingMs ?: 0)
+                        }
 
-        // Gauges Row
-        item {
-            val totalRamGb = (status?.memory?.total ?: 0) / (1024f * 1024f * 1024f)
-            val usedRamGb = (status?.memory?.used ?: 0) / (1024f * 1024f * 1024f)
-            val ramPct = if (totalRamGb > 0) (usedRamGb / totalRamGb * 100f) else 0f
+                        Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                MetricGaugeCard(
-                    title = "CPU Load",
-                    value = String.format("%.1f%%", (status?.cpu ?: 0.0) * 100),
-                    percentage = ((status?.cpu ?: 0.0) * 100).toFloat(),
-                    icon = Icons.Default.Memory,
-                    subtitle = "Load: ${status?.loadavg?.joinToString(" ") ?: "N/A"}",
-                    modifier = Modifier.weight(1f)
-                )
-                MetricGaugeCard(
-                    title = "Memory",
-                    value = String.format("%.1f GB", usedRamGb),
-                    percentage = ramPct,
-                    icon = Icons.Default.Storage,
-                    subtitle = "of ${String.format("%.1f GB", totalRamGb)}",
-                    modifier = Modifier.weight(1f)
-                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(text = "Kernel Version", fontSize = 11.sp, color = TextMuted)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = status.kversion.split(" ").firstOrNull() ?: "Linux",
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = TextPrimary
+                                )
+                            }
+                            Column {
+                                Text(text = "PVE Version", fontSize = 11.sp, color = TextMuted)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = status.pveversion.ifBlank { "Proxmox VE 8.x" },
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = AccentOrange
+                                )
+                            }
+                            Column {
+                                Text(text = "Uptime", fontSize = 11.sp, color = TextMuted)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val days = status.uptime / 86400
+                                val hours = (status.uptime % 86400) / 3600
+                                Text(
+                                    text = "${days}d ${hours}h",
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
             }
-        }
 
-        // Detailed Metrics Section
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark)
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = "SYSTEM METRICS",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        color = TextSecondary,
-                        modifier = Modifier.padding(bottom = 14.dp)
-                    )
+            // Gauges Row
+            item {
+                val totalRamGb = status.memory.total / (1024f * 1024f * 1024f)
+                val usedRamGb = status.memory.used / (1024f * 1024f * 1024f)
+                val ramPct = if (totalRamGb > 0) (usedRamGb / totalRamGb * 100f) else 0f
 
-                    val totalRamGb = (status?.memory?.total ?: 0) / (1024f * 1024f * 1024f)
-                    val usedRamGb = (status?.memory?.used ?: 0) / (1024f * 1024f * 1024f)
-                    MetricBar(
-                        title = "Physical RAM",
-                        percent = if (totalRamGb > 0) (usedRamGb / totalRamGb * 100f) else 0f,
-                        detailText = String.format("%.1f / %.1f GB", usedRamGb, totalRamGb),
-                        modifier = Modifier.padding(bottom = 12.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    MetricGaugeCard(
+                        title = "CPU Load",
+                        value = String.format("%.1f%%", status.cpu * 100),
+                        percentage = (status.cpu * 100).toFloat(),
+                        icon = Icons.Default.Memory,
+                        subtitle = "Load: ${status.loadavg.joinToString(" ").ifBlank { "N/A" }}",
+                        modifier = Modifier.weight(1f)
                     )
+                    MetricGaugeCard(
+                        title = "Memory",
+                        value = String.format("%.1f GB", usedRamGb),
+                        percentage = ramPct,
+                        icon = Icons.Default.Storage,
+                        subtitle = "of ${String.format("%.1f GB", totalRamGb)}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
 
-                    val totalSwapGb = (status?.swap?.total ?: 0) / (1024f * 1024f * 1024f)
-                    val usedSwapGb = (status?.swap?.used ?: 0) / (1024f * 1024f * 1024f)
-                    MetricBar(
-                        title = "Swap Memory",
-                        percent = if (totalSwapGb > 0) (usedSwapGb / totalSwapGb * 100f) else 0f,
-                        detailText = String.format("%.1f / %.1f GB", usedSwapGb, totalSwapGb),
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
+            // Detailed Metrics Section
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text(
+                            text = "SYSTEM METRICS",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(bottom = 14.dp)
+                        )
 
-                    val totalRootGb = (status?.rootfs?.total ?: 0) / (1024f * 1024f * 1024f)
-                    val usedRootGb = (status?.rootfs?.used ?: 0) / (1024f * 1024f * 1024f)
-                    MetricBar(
-                        title = "Root Filesystem (/)",
-                        percent = if (totalRootGb > 0) (usedRootGb / totalRootGb * 100f) else 0f,
-                        detailText = String.format("%.1f / %.1f GB", usedRootGb, totalRootGb)
-                    )
+                        val totalRamGb = status.memory.total / (1024f * 1024f * 1024f)
+                        val usedRamGb = status.memory.used / (1024f * 1024f * 1024f)
+                        MetricBar(
+                            title = "Physical RAM",
+                            percent = if (totalRamGb > 0) (usedRamGb / totalRamGb * 100f) else 0f,
+                            detailText = String.format("%.1f / %.1f GB", usedRamGb, totalRamGb),
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+
+                        val totalSwapGb = status.swap.total / (1024f * 1024f * 1024f)
+                        val usedSwapGb = status.swap.used / (1024f * 1024f * 1024f)
+                        MetricBar(
+                            title = "Swap Memory",
+                            percent = if (totalSwapGb > 0) (usedSwapGb / totalSwapGb * 100f) else 0f,
+                            detailText = String.format("%.1f / %.1f GB", usedSwapGb, totalSwapGb),
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+
+                        val totalRootGb = status.rootfs.total / (1024f * 1024f * 1024f)
+                        val usedRootGb = status.rootfs.used / (1024f * 1024f * 1024f)
+                        MetricBar(
+                            title = "Root Filesystem (/)",
+                            percent = if (totalRootGb > 0) (usedRootGb / totalRootGb * 100f) else 0f,
+                            detailText = String.format("%.1f / %.1f GB", usedRootGb, totalRootGb)
+                        )
+                    }
                 }
             }
         }
