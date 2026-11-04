@@ -83,6 +83,8 @@ fun FleetScreen(
     snapshots: Map<String, ServerHealthSnapshot>,
     discoveredDevices: List<TailscaleDevice>,
     isRefreshing: Boolean,
+    isLiveMode: Boolean,
+    onToggleLiveMode: () -> Unit,
     onRefresh: () -> Unit,
     onSelectServer: (ServerNode) -> Unit,
     onAddServer: () -> Unit,
@@ -118,6 +120,11 @@ fun FleetScreen(
                     }
                 },
                 actions = {
+                    com.naryzach.tailpulse.ui.components.LiveIndicator(
+                        isLive = isLiveMode,
+                        onToggle = onToggleLiveMode,
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
                     IconButton(onClick = onOpenDiscovery) {
                         Icon(
                             imageVector = Icons.Default.Security,

@@ -59,6 +59,10 @@ class FleetViewModel(application: Application) : AndroidViewModel(application) {
     private val _tailscaleTailnet = MutableStateFlow("")
     val tailscaleTailnet: StateFlow<String> = _tailscaleTailnet.asStateFlow()
 
+    // Live continuous streaming state (1-second refresh)
+    private val _isLiveMode = MutableStateFlow(true)
+    val isLiveMode: StateFlow<Boolean> = _isLiveMode.asStateFlow()
+
     private var pollingJob: Job? = null
 
     init {
@@ -76,6 +80,16 @@ class FleetViewModel(application: Application) : AndroidViewModel(application) {
         startPolling()
     }
 
+    fun toggleLiveMode() {
+        _isLiveMode.value = !_isLiveMode.value
+        startPolling()
+    }
+
+    fun setLiveMode(enabled: Boolean) {
+        _isLiveMode.value = enabled
+        startPolling()
+    }
+
     fun selectServer(serverId: String?) {
         _selectedServerId.value = serverId
     }
@@ -84,8 +98,24 @@ class FleetViewModel(application: Application) : AndroidViewModel(application) {
         pollingJob?.cancel()
         pollingJob = viewModelScope.launch {
             while (isActive) {
-                delay(5000)
-                refreshEnabledServers()
+                val delayMs = if (_isLiveMode.value) 1000L else 5000L
+                delay(delayMs)
+
+                val activeId = _selectedServerId.value
+                val currentServers = _servers.value.filter { it.isEnabled }
+
+                if (activeId != null) {
+                    // Prioritize refreshing the currently focused server in real-time
+                    val focused = currentServers.find { it.id == activeId }
+                    if (focused != null) {
+                        refreshServerInternal(focused)
+                    }
+                } else {
+                    // Refresh enabled servers across the fleet
+                    for (server in currentServers) {
+                        refreshServerInternal(server)
+                    }
+                }
             }
         }
     }

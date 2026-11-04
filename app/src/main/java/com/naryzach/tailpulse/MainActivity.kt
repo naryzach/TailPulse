@@ -52,6 +52,7 @@ fun MainContent(viewModel: FleetViewModel) {
     val servers by viewModel.servers.collectAsState()
     val snapshots by viewModel.snapshots.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val isLiveMode by viewModel.isLiveMode.collectAsState()
     val selectedServerId by viewModel.selectedServerId.collectAsState()
 
     // Tailscale auto-discovery state
@@ -80,6 +81,8 @@ fun MainContent(viewModel: FleetViewModel) {
                 snapshots = snapshots,
                 discoveredDevices = discoveredDevices,
                 isRefreshing = isRefreshing,
+                isLiveMode = isLiveMode,
+                onToggleLiveMode = { viewModel.toggleLiveMode() },
                 onRefresh = { viewModel.refreshAll() },
                 onSelectServer = { server ->
                     viewModel.selectServer(server.id)
@@ -118,6 +121,8 @@ fun MainContent(viewModel: FleetViewModel) {
                 ProxmoxCockpitScreen(
                     server = selectedServer,
                     snapshot = snapshots[selectedServer.id],
+                    isLiveMode = isLiveMode,
+                    onToggleLiveMode = { viewModel.toggleLiveMode() },
                     onBack = {
                         currentScreen = Screen.FLEET
                         viewModel.selectServer(null)
@@ -137,6 +142,8 @@ fun MainContent(viewModel: FleetViewModel) {
                 MacDetailScreen(
                     server = selectedServer,
                     snapshot = snapshots[selectedServer.id],
+                    isLiveMode = isLiveMode,
+                    onToggleLiveMode = { viewModel.toggleLiveMode() },
                     onBack = {
                         currentScreen = Screen.FLEET
                         viewModel.selectServer(null)

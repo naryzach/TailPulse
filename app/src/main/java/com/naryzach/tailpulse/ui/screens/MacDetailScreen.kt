@@ -59,6 +59,8 @@ import com.naryzach.tailpulse.ui.theme.TextSecondary
 fun MacDetailScreen(
     server: ServerNode,
     snapshot: ServerHealthSnapshot?,
+    isLiveMode: Boolean,
+    onToggleLiveMode: () -> Unit,
     onBack: () -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -89,6 +91,11 @@ fun MacDetailScreen(
                     }
                 },
                 actions = {
+                    com.naryzach.tailpulse.ui.components.LiveIndicator(
+                        isLive = isLiveMode,
+                        onToggle = onToggleLiveMode,
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
                     IconButton(onClick = onRefresh) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = PrimaryBlue)
                     }

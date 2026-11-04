@@ -85,6 +85,8 @@ import com.naryzach.tailpulse.ui.theme.TextSecondary
 fun ProxmoxCockpitScreen(
     server: ServerNode,
     snapshot: ServerHealthSnapshot?,
+    isLiveMode: Boolean,
+    onToggleLiveMode: () -> Unit,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onGuestAction: (vmid: Int, isLxc: Boolean, action: String) -> Unit
@@ -117,6 +119,11 @@ fun ProxmoxCockpitScreen(
                     }
                 },
                 actions = {
+                    com.naryzach.tailpulse.ui.components.LiveIndicator(
+                        isLive = isLiveMode,
+                        onToggle = onToggleLiveMode,
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
                     IconButton(onClick = onRefresh) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = PrimaryBlue)
                     }
