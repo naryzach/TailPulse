@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">TailPulse</string>
+    <string name="fleet_title">Tailnet Fleet</string>
+    <string name="add_server">Add Server</string>
+    <string name="edit_server">Edit Server</string>
+    <string name="proxmox_cockpit">Proxmox Cockpit</string>
+    <string name="mac_monitor">Mac Workstation</string>
+    <string name="online">Online</string>
+    <string name="offline">Offline</string>
+    <string name="refresh">Refresh</string>
+    <string name="cpu_cores">CPU Cores</string>
+    <string name="temperatures">Temperatures</string>
+    <string name="ram_usage">RAM Usage</string>
+    <string name="storage">Storage</string>
+    <string name="vms_and_containers">VMs &amp; Containers</string>
+</resources>

@@ -1,0 +1,220 @@
+package com.naryzach.tailpulse.ui.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.naryzach.tailpulse.data.PulseMetrics
+import com.naryzach.tailpulse.data.PveNodeStatus
+import com.naryzach.tailpulse.data.ServerHealthSnapshot
+import com.naryzach.tailpulse.data.ServerNode
+import com.naryzach.tailpulse.data.ServerRepository
+import com.naryzach.tailpulse.data.ServerType
+import com.naryzach.tailpulse.network.ProxmoxService
+import com.naryzach.tailpulse.network.PulseAgentService
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class FleetViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = ServerRepository(application)
+    private val proxmoxService = ProxmoxService()
+    private val pulseService = PulseAgentService()
+
+    private val _servers = MutableStateFlow<List<ServerNode>>(emptyList())
+    val servers: StateFlow<List<ServerNode>> = _servers.asStateFlow()
+
+    private val _snapshots = MutableStateFlow<Map<String, ServerHealthSnapshot>>(emptyMap())
+    val snapshots: StateFlow<Map<String, ServerHealthSnapshot>> = _snapshots.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _selectedServerId = MutableStateFlow<String?>(null)
+    val selectedServerId: StateFlow<String?> = _selectedServerId.asStateFlow()
+
+    private var pollingJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repository.serversFlow.collect { list ->
+                _servers.value = list
+                refreshAll()
+            }
+        }
+        startPolling()
+    }
+
+    fun selectServer(serverId: String?) {
+        _selectedServerId.value = serverId
+    }
+
+    private fun startPolling() {
+        pollingJob?.cancel()
+        pollingJob = viewModelScope.launch {
+            while (isActive) {
+                delay(5000)
+                refreshEnabledServers()
+            }
+        }
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            refreshEnabledServers()
+            _isRefreshing.value = false
+        }
+    }
+
+    private suspend fun refreshEnabledServers() {
+        val currentServers = _servers.value.filter { it.isEnabled }
+        for (server in currentServers) {
+            refreshServerInternal(server)
+        }
+    }
+
+    fun refreshServer(server: ServerNode) {
+        viewModelScope.launch {
+            refreshServerInternal(server)
+        }
+    }
+
+    private suspend fun refreshServerInternal(server: ServerNode) {
+        when (server.type) {
+            ServerType.PROXMOX -> pollProxmox(server)
+            ServerType.MACOS_PULSE, ServerType.LINUX_PULSE, ServerType.GENERIC_HTTP -> pollPulseAgent(server)
+        }
+    }
+
+    private suspend fun pollProxmox(server: ServerNode) {
+        val startPing = System.currentTimeMillis()
+        val statusRes = proxmoxService.getNodeStatus(server)
+        val pingMs = System.currentTimeMillis() - startPing
+
+        if (statusRes.isSuccess) {
+            val status = statusRes.getOrThrow()
+            val guestsRes = proxmoxService.getGuests(server)
+            val storageRes = proxmoxService.getStoragePools(server)
+
+            val guests = guestsRes.getOrDefault(emptyList())
+            val storage = storageRes.getOrDefault(emptyList())
+
+            val cpuPct = (status.cpu * 100.0).toFloat().coerceIn(0f, 100f)
+            val ramPct = if (status.memory.total > 0) {
+                (status.memory.used.toFloat() / status.memory.total.toFloat() * 100f)
+            } else 0f
+            val diskPct = if (status.rootfs.total > 0) {
+                (status.rootfs.used.toFloat() / status.rootfs.total.toFloat() * 100f)
+            } else 0f
+
+            val runningGuests = guests.count { it.status.equals("running", ignoreCase = true) }
+
+            _snapshots.update { current ->
+                current + (server.id to ServerHealthSnapshot(
+                    serverId = server.id,
+                    isOnline = true,
+                    pingMs = pingMs,
+                    cpuPercent = cpuPct,
+                    ramPercent = ramPct,
+                    diskPercent = diskPct,
+                    guestCountRunning = runningGuests,
+                    guestCountTotal = guests.size,
+                    rawPveStatus = status,
+                    pveGuests = guests,
+                    pveStorage = storage
+                ))
+            }
+        } else {
+            _snapshots.update { current ->
+                val prev = current[server.id]
+                current + (server.id to ServerHealthSnapshot(
+                    serverId = server.id,
+                    isOnline = false,
+                    pingMs = 0,
+                    errorMessage = statusRes.exceptionOrNull()?.localizedMessage ?: "Failed to reach node",
+                    rawPveStatus = prev?.rawPveStatus,
+                    pveGuests = prev?.pveGuests ?: emptyList(),
+                    pveStorage = prev?.pveStorage ?: emptyList()
+                ))
+            }
+        }
+    }
+
+    private suspend fun pollPulseAgent(server: ServerNode) {
+        val res = pulseService.fetchMetrics(server)
+        if (res.isSuccess) {
+            val (metrics, pingMs) = res.getOrThrow()
+            val ramPct = if (metrics.ramTotalBytes > 0) {
+                (metrics.ramUsedBytes.toFloat() / metrics.ramTotalBytes.toFloat() * 100f)
+            } else 0f
+
+            val primaryDisk = metrics.partitions.firstOrNull()
+            val diskPct = primaryDisk?.percent ?: 0f
+
+            val avgTemp = if (metrics.temperatures.isNotEmpty()) {
+                metrics.temperatures.map { it.tempCelsius }.average().toFloat()
+            } else null
+
+            _snapshots.update { current ->
+                current + (server.id to ServerHealthSnapshot(
+                    serverId = server.id,
+                    isOnline = true,
+                    pingMs = pingMs,
+                    cpuPercent = metrics.cpuUsagePercent,
+                    ramPercent = ramPct,
+                    diskPercent = diskPct,
+                    avgTempCelsius = avgTemp,
+                    rawPulseMetrics = metrics
+                ))
+            }
+        } else {
+            _snapshots.update { current ->
+                val prev = current[server.id]
+                current + (server.id to ServerHealthSnapshot(
+                    serverId = server.id,
+                    isOnline = false,
+                    pingMs = 0,
+                    errorMessage = res.exceptionOrNull()?.localizedMessage ?: "Agent offline",
+                    rawPulseMetrics = prev?.rawPulseMetrics
+                ))
+            }
+        }
+    }
+
+    fun triggerGuestAction(server: ServerNode, vmid: Int, isLxc: Boolean, action: String) {
+        viewModelScope.launch {
+            proxmoxService.executeGuestAction(server, vmid, isLxc, action)
+            delay(1500)
+            pollProxmox(server)
+        }
+    }
+
+    fun saveServer(server: ServerNode) {
+        viewModelScope.launch {
+            repository.saveServer(server)
+        }
+    }
+
+    fun deleteServer(serverId: String) {
+        viewModelScope.launch {
+            repository.deleteServer(serverId)
+            _snapshots.update { it - serverId }
+        }
+    }
+
+    fun toggleServer(serverId: String) {
+        viewModelScope.launch {
+            repository.toggleServer(serverId)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        pollingJob?.cancel()
+    }
+}

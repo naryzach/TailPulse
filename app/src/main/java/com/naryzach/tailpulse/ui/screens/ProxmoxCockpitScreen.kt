@@ -1,0 +1,620 @@
+package com.naryzach.tailpulse.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.naryzach.tailpulse.data.PveGuestItem
+import com.naryzach.tailpulse.data.PveStorageItem
+import com.naryzach.tailpulse.data.ServerHealthSnapshot
+import com.naryzach.tailpulse.data.ServerNode
+import com.naryzach.tailpulse.ui.components.MetricBar
+import com.naryzach.tailpulse.ui.components.MetricGaugeCard
+import com.naryzach.tailpulse.ui.components.StatusBadge
+import com.naryzach.tailpulse.ui.theme.AccentOrange
+import com.naryzach.tailpulse.ui.theme.AccentRed
+import com.naryzach.tailpulse.ui.theme.AccentYellow
+import com.naryzach.tailpulse.ui.theme.BgDark
+import com.naryzach.tailpulse.ui.theme.BorderDark
+import com.naryzach.tailpulse.ui.theme.PrimaryBlue
+import com.naryzach.tailpulse.ui.theme.SecondaryTeal
+import com.naryzach.tailpulse.ui.theme.StatusOnline
+import com.naryzach.tailpulse.ui.theme.SurfaceDark
+import com.naryzach.tailpulse.ui.theme.SurfaceVariantDark
+import com.naryzach.tailpulse.ui.theme.TextMuted
+import com.naryzach.tailpulse.ui.theme.TextPrimary
+import com.naryzach.tailpulse.ui.theme.TextSecondary
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProxmoxCockpitScreen(
+    server: ServerNode,
+    snapshot: ServerHealthSnapshot?,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onGuestAction: (vmid: Int, isLxc: Boolean, action: String) -> Unit
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Overview", "VMs & LXCs", "Storage Pools")
+
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = server.name,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Proxmox VE Node: ${server.pveNodeName}",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = AccentOrange
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onRefresh) {
+                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = PrimaryBlue)
+                    }
+                },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = BgDark)
+            )
+        },
+        containerColor = BgDark
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            PrimaryTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = BgDark,
+                contentColor = PrimaryBlue
+            ) {
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        text = {
+                            Text(
+                                text = title,
+                                fontSize = 13.sp,
+                                fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    )
+                }
+            }
+
+            when (selectedTab) {
+                0 -> ProxmoxOverviewTab(server = server, snapshot = snapshot)
+                1 -> ProxmoxGuestsTab(
+                    guests = snapshot?.pveGuests ?: emptyList(),
+                    onGuestAction = onGuestAction
+                )
+                2 -> ProxmoxStorageTab(storageList = snapshot?.pveStorage ?: emptyList())
+            }
+        }
+    }
+}
+
+@Composable
+fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
+    val status = snapshot?.rawPveStatus
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            // Node Info Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = status?.cpuinfo?.model ?: "Proxmox VE Server",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "${status?.cpuinfo?.cpus ?: 0} Cores (${status?.cpuinfo?.sockets ?: 1} Socket) • ${status?.cpuinfo?.mhz ?: "0"} MHz",
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = TextSecondary
+                            )
+                        }
+                        StatusBadge(isOnline = snapshot?.isOnline == true, pingMs = snapshot?.pingMs ?: 0)
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(text = "Kernel Version", fontSize = 11.sp, color = TextMuted)
+                            Text(
+                                text = status?.kversion?.split(" ")?.firstOrNull() ?: "Linux",
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = TextPrimary
+                            )
+                        }
+                        Column {
+                            Text(text = "PVE Version", fontSize = 11.sp, color = TextMuted)
+                            Text(
+                                text = status?.pveversion ?: "Proxmox VE 8.x",
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = AccentOrange
+                            )
+                        }
+                        Column {
+                            Text(text = "Uptime", fontSize = 11.sp, color = TextMuted)
+                            val days = (status?.uptime ?: 0) / 86400
+                            val hours = ((status?.uptime ?: 0) % 86400) / 3600
+                            Text(
+                                text = "${days}d ${hours}h",
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Gauges Row
+        item {
+            val totalRamGb = (status?.memory?.total ?: 0) / (1024f * 1024f * 1024f)
+            val usedRamGb = (status?.memory?.used ?: 0) / (1024f * 1024f * 1024f)
+            val ramPct = if (totalRamGb > 0) (usedRamGb / totalRamGb * 100f) else 0f
+
+            val totalRootGb = (status?.rootfs?.total ?: 0) / (1024f * 1024f * 1024f)
+            val usedRootGb = (status?.rootfs?.used ?: 0) / (1024f * 1024f * 1024f)
+            val rootPct = if (totalRootGb > 0) (usedRootGb / totalRootGb * 100f) else 0f
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                MetricGaugeCard(
+                    title = "CPU Load",
+                    value = String.format("%.1f%%", (status?.cpu ?: 0.0) * 100),
+                    percentage = ((status?.cpu ?: 0.0) * 100).toFloat(),
+                    icon = Icons.Default.Memory,
+                    subtitle = "Load: ${status?.loadavg?.joinToString(" ") ?: "N/A"}",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricGaugeCard(
+                    title = "Memory",
+                    value = String.format("%.1f GB", usedRamGb),
+                    percentage = ramPct,
+                    icon = Icons.Default.Storage,
+                    subtitle = "of ${String.format("%.1f GB", totalRamGb)}",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Detailed Metrics Section
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "SYSTEM METRICS",
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+
+                    val totalRamGb = (status?.memory?.total ?: 0) / (1024f * 1024f * 1024f)
+                    val usedRamGb = (status?.memory?.used ?: 0) / (1024f * 1024f * 1024f)
+                    MetricBar(
+                        title = "Physical RAM",
+                        percent = if (totalRamGb > 0) (usedRamGb / totalRamGb * 100f) else 0f,
+                        detailText = String.format("%.1f / %.1f GB", usedRamGb, totalRamGb),
+                        modifier = Modifier.padding(bottom = 14.dp)
+                    )
+
+                    val totalSwapGb = (status?.swap?.total ?: 0) / (1024f * 1024f * 1024f)
+                    val usedSwapGb = (status?.swap?.used ?: 0) / (1024f * 1024f * 1024f)
+                    MetricBar(
+                        title = "Swap Memory",
+                        percent = if (totalSwapGb > 0) (usedSwapGb / totalSwapGb * 100f) else 0f,
+                        detailText = String.format("%.1f / %.1f GB", usedSwapGb, totalSwapGb),
+                        modifier = Modifier.padding(bottom = 14.dp)
+                    )
+
+                    val totalRootGb = (status?.rootfs?.total ?: 0) / (1024f * 1024f * 1024f)
+                    val usedRootGb = (status?.rootfs?.used ?: 0) / (1024f * 1024f * 1024f)
+                    MetricBar(
+                        title = "Root Filesystem (/)",
+                        percent = if (totalRootGb > 0) (usedRootGb / totalRootGb * 100f) else 0f,
+                        detailText = String.format("%.1f / %.1f GB", usedRootGb, totalRootGb)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProxmoxGuestsTab(
+    guests: List<PveGuestItem>,
+    onGuestAction: (vmid: Int, isLxc: Boolean, action: String) -> Unit
+) {
+    var guestPendingAction by remember { mutableStateOf<Pair<PveGuestItem, String>?>(null) }
+
+    guestPendingAction?.let { (guest, action) ->
+        AlertDialog(
+            onDismissRequest = { guestPendingAction = null },
+            title = { Text(text = "Confirm $action") },
+            text = { Text("Are you sure you want to $action ${if (guest.isLxc) "LXC" else "VM"} '${guest.name}' (ID ${guest.vmid})?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onGuestAction(guest.vmid, guest.isLxc, action.lowercase())
+                        guestPendingAction = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (action.equals("Stop", ignoreCase = true)) AccentRed else PrimaryBlue
+                    )
+                ) {
+                    Text(action)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { guestPendingAction = null }) {
+                    Text("Cancel")
+                }
+            },
+            containerColor = SurfaceDark,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (guests.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "No VMs or Containers found on this node.",
+                            fontSize = 14.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        } else {
+            items(guests, key = { "${it.isLxc}_${it.vmid}" }) { guest ->
+                GuestCard(
+                    guest = guest,
+                    onRequestAction = { action -> guestPendingAction = Pair(guest, action) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun GuestCard(
+    guest: PveGuestItem,
+    onRequestAction: (String) -> Unit
+) {
+    val isRunning = guest.status.equals("running", ignoreCase = true)
+    val statusColor = if (isRunning) SecondaryTeal else TextMuted
+    val guestTypeLabel = if (guest.isLxc) "LXC" else "VM"
+    val guestTypeColor = if (guest.isLxc) PrimaryBlue else AccentOrange
+
+    val ramUsedMb = guest.mem / (1024f * 1024f)
+    val ramTotalMb = guest.maxmem / (1024f * 1024f)
+    val ramPct = if (ramTotalMb > 0) (ramUsedMb / ramTotalMb * 100f) else 0f
+
+    val diskUsedGb = guest.disk / (1024f * 1024f * 1024f)
+    val diskTotalGb = guest.maxdisk / (1024f * 1024f * 1024f)
+    val diskPct = if (diskTotalGb > 0) (diskUsedGb / diskTotalGb * 100f) else 0f
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(guestTypeColor.copy(alpha = 0.2f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = guestTypeLabel,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = guestTypeColor
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = guest.name.ifBlank { "ID ${guest.vmid}" },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = " (${guest.vmid})",
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = TextSecondary
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = guest.status.uppercase(),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor
+                    )
+                }
+            }
+
+            if (isRunning) {
+                Spacer(modifier = Modifier.height(10.dp))
+                MetricBar(
+                    title = "vCPU Usage (${guest.cpus} vCPUs)",
+                    percent = (guest.cpu * 100.0).toFloat().coerceIn(0f, 100f),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                MetricBar(
+                    title = "Memory Allocation",
+                    percent = ramPct,
+                    detailText = String.format("%.0f / %.0f MB", ramUsedMb, ramTotalMb),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                if (diskTotalGb > 0) {
+                    MetricBar(
+                        title = "Disk Usage",
+                        percent = diskPct,
+                        detailText = String.format("%.1f / %.1f GB", diskUsedGb, diskTotalGb)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Action Buttons (Cockpit level control)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                if (isRunning) {
+                    OutlinedButton(
+                        onClick = { onRequestAction("Reboot") },
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "Reboot", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { onRequestAction("Shutdown") }
+                    ) {
+                        Icon(imageVector = Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp), tint = AccentRed)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "Shutdown", fontSize = 12.sp, color = AccentRed)
+                    }
+                } else {
+                    Button(
+                        onClick = { onRequestAction("Start") },
+                        colors = ButtonDefaults.buttonColors(containerColor = SecondaryTeal)
+                    ) {
+                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "Start", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProxmoxStorageTab(storageList: List<PveStorageItem>) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (storageList.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(text = "No Storage Pools returned", fontSize = 14.sp, color = TextSecondary)
+                    }
+                }
+            }
+        } else {
+            items(storageList, key = { it.storage }) { pool ->
+                val usedGb = pool.used / (1024f * 1024f * 1024f)
+                val totalGb = pool.total / (1024f * 1024f * 1024f)
+                val freeGb = pool.avail / (1024f * 1024f * 1024f)
+                val pct = if (totalGb > 0) (usedGb / totalGb * 100f) else 0f
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = pool.storage,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "Type: ${pool.type} • Content: ${pool.content}",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = TextSecondary
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (pool.active == 1) SecondaryTeal.copy(alpha = 0.2f) else AccentRed.copy(alpha = 0.2f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = if (pool.active == 1) "ACTIVE" else "INACTIVE",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (pool.active == 1) SecondaryTeal else AccentRed
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        MetricBar(
+                            title = "Pool Allocation",
+                            percent = pct,
+                            detailText = String.format("%.1f / %.1f GB (%.1f GB Free)", usedGb, totalGb, freeGb)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
