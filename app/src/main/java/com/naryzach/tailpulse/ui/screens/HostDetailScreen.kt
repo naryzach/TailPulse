@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Thermostat
@@ -38,6 +39,7 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,7 +84,8 @@ fun HostDetailScreen(
     isLiveMode: Boolean,
     onToggleLiveMode: () -> Unit,
     onBack: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onEdit: () -> Unit
 ) {
     val context = LocalContext.current
     val metrics = snapshot?.rawPulseMetrics
@@ -157,6 +160,9 @@ fun HostDetailScreen(
                     )
                     IconButton(onClick = onRefresh) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = PrimaryBlue)
+                    }
+                    IconButton(onClick = onEdit) {
+                        Icon(imageVector = Icons.Default.Settings, contentDescription = "Edit Configuration", tint = TextPrimary)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = BgDark)
@@ -386,6 +392,18 @@ fun HostDetailScreen(
                                 lineHeight = 16.sp,
                                 color = TextMuted
                             )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            OutlinedButton(
+                                onClick = onEdit,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Edit Server Configuration / SSH Key")
+                            }
                         }
                     }
                 }
@@ -619,7 +637,8 @@ fun MacDetailScreen(
     isLiveMode: Boolean,
     onToggleLiveMode: () -> Unit,
     onBack: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onEdit: () -> Unit = {}
 ) {
     HostDetailScreen(
         server = server,
@@ -627,6 +646,7 @@ fun MacDetailScreen(
         isLiveMode = isLiveMode,
         onToggleLiveMode = onToggleLiveMode,
         onBack = onBack,
-        onRefresh = onRefresh
+        onRefresh = onRefresh,
+        onEdit = onEdit
     )
 }

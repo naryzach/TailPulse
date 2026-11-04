@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.ViewInAr
@@ -97,6 +98,7 @@ fun ProxmoxCockpitScreen(
     onToggleLiveMode: () -> Unit,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onEdit: () -> Unit,
     onGuestAction: (vmid: Int, isLxc: Boolean, action: String) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -135,6 +137,9 @@ fun ProxmoxCockpitScreen(
                     IconButton(onClick = onRefresh) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = PrimaryBlue)
                     }
+                    IconButton(onClick = onEdit) {
+                        Icon(imageVector = Icons.Default.Settings, contentDescription = "Edit Configuration", tint = TextPrimary)
+                    }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = BgDark)
             )
@@ -167,7 +172,7 @@ fun ProxmoxCockpitScreen(
             }
 
             when (selectedTab) {
-                0 -> ProxmoxOverviewTab(server = server, snapshot = snapshot)
+                0 -> ProxmoxOverviewTab(server = server, snapshot = snapshot, onEdit = onEdit)
                 1 -> ProxmoxGuestsTab(
                     guests = snapshot?.pveGuests ?: emptyList(),
                     onGuestAction = onGuestAction
@@ -179,7 +184,11 @@ fun ProxmoxCockpitScreen(
 }
 
 @Composable
-fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
+fun ProxmoxOverviewTab(
+    server: ServerNode,
+    snapshot: ServerHealthSnapshot?,
+    onEdit: () -> Unit
+) {
     val context = LocalContext.current
     val status = snapshot?.rawPveStatus
 
@@ -293,6 +302,19 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                                     }
                                 }
                             }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Button(
+                                onClick = onEdit,
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentOrange),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Edit Server Configuration / Token")
+                            }
                         } else {
                             Text(
                                 text = snapshot?.errorMessage ?: "Unable to fetch status for node '${server.pveNodeName}'.",
@@ -300,6 +322,19 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                                 lineHeight = 19.sp,
                                 color = AccentRed
                             )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Button(
+                                onClick = onEdit,
+                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Edit Server Configuration")
+                            }
                         }
                     }
                 }

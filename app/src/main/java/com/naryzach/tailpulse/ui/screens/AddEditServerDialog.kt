@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import com.naryzach.tailpulse.data.sanitizeProxmoxToken
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -63,6 +65,7 @@ import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerType
 import com.naryzach.tailpulse.ui.theme.AccentOrange
 import com.naryzach.tailpulse.ui.theme.AccentPurple
+import com.naryzach.tailpulse.ui.theme.AccentRed
 import com.naryzach.tailpulse.ui.theme.BgDark
 import com.naryzach.tailpulse.ui.theme.BorderDark
 import com.naryzach.tailpulse.ui.theme.PrimaryBlue
@@ -78,8 +81,10 @@ import java.util.UUID
 fun AddEditServerDialog(
     initialServer: ServerNode? = null,
     onDismiss: () -> Unit,
-    onSave: (ServerNode) -> Unit
+    onSave: (ServerNode) -> Unit,
+    onDelete: ((ServerNode) -> Unit)? = null
 ) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(initialServer?.name ?: "") }
     var host by remember { mutableStateOf(initialServer?.host ?: "") }
     var serverType by remember { mutableStateOf(initialServer?.type ?: ServerType.PROXMOX) }
@@ -592,62 +597,106 @@ fun AddEditServerDialog(
                 // Action Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel", color = TextSecondary)
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Button(
-                        onClick = {
-                            val parsedPort = portText.toIntOrNull() ?: when (connectionMode) {
-                                ConnectionMode.PROXMOX_API -> 8006
-                                ConnectionMode.DIRECT_SSH -> 22
-                                ConnectionMode.PULSE_AGENT -> 9190
-                            }
-                            val finalAuth = when (connectionMode) {
-                                ConnectionMode.PROXMOX_API -> AuthType.PROXMOX_TOKEN
-                                ConnectionMode.DIRECT_SSH -> if (sshPrivateKey.isNotBlank()) AuthType.SSH_KEY else AuthType.SSH_PASSWORD
-                                ConnectionMode.PULSE_AGENT -> AuthType.NONE
-                            }
-
-                            val (sanitizedUser, sanitizedSecret) = if (connectionMode == ConnectionMode.PROXMOX_API) {
-                                sanitizeProxmoxToken(tokenUser, tokenSecret)
-                            } else {
-                                Pair(tokenUser.trim(), tokenSecret.trim())
-                            }
-
-                            val finalNode = (initialServer ?: ServerNode(
-                                id = UUID.randomUUID().toString(),
-                                name = name.ifBlank { host },
-                                type = serverType,
-                                host = host,
-                                port = parsedPort
-                            )).copy(
-                                name = name.ifBlank { host },
-                                type = serverType,
-                                host = host.trim(),
-                                port = parsedPort,
-                                connectionMode = connectionMode,
-                                authType = finalAuth,
-                                pveNodeName = pveNodeName.trim().ifBlank { "pve" },
-                                tokenUser = sanitizedUser,
-                                tokenSecret = sanitizedSecret,
-                                sshUser = sshUser.trim().ifBlank { "root" },
-                                sshPort = sshPortText.toIntOrNull() ?: 22,
-                                sshPrivateKey = sshPrivateKey.trim(),
-                                sshPassword = sshPassword.trim(),
-                                allowSelfSignedSsl = allowSelfSignedSsl
+                    if (initialServer != null && onDelete != null) {
+                        TextButton(
+                            onClick = { showDeleteConfirm = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = AccentRed)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete Server",
+                                modifier = Modifier.size(16.dp)
                             )
-                            onSave(finalNode)
-                        },
-                        enabled = host.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
-                    ) {
-                        Text("Save Configuration")
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Delete Server")
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onDismiss) {
+                            Text("Cancel", color = TextSecondary)
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val parsedPort = portText.toIntOrNull() ?: when (connectionMode) {
+                                    ConnectionMode.PROXMOX_API -> 8006
+                                    ConnectionMode.DIRECT_SSH -> 22
+                                    ConnectionMode.PULSE_AGENT -> 9190
+                                }
+                                val finalAuth = when (connectionMode) {
+                                    ConnectionMode.PROXMOX_API -> AuthType.PROXMOX_TOKEN
+                                    ConnectionMode.DIRECT_SSH -> if (sshPrivateKey.isNotBlank()) AuthType.SSH_KEY else AuthType.SSH_PASSWORD
+                                    ConnectionMode.PULSE_AGENT -> AuthType.NONE
+                                }
+
+                                val (sanitizedUser, sanitizedSecret) = if (connectionMode == ConnectionMode.PROXMOX_API) {
+                                    sanitizeProxmoxToken(tokenUser, tokenSecret)
+                                } else {
+                                    Pair(tokenUser.trim(), tokenSecret.trim())
+                                }
+
+                                val finalNode = (initialServer ?: ServerNode(
+                                    id = UUID.randomUUID().toString(),
+                                    name = name.ifBlank { host },
+                                    type = serverType,
+                                    host = host,
+                                    port = parsedPort
+                                )).copy(
+                                    name = name.ifBlank { host },
+                                    type = serverType,
+                                    host = host.trim(),
+                                    port = parsedPort,
+                                    connectionMode = connectionMode,
+                                    authType = finalAuth,
+                                    pveNodeName = pveNodeName.trim().ifBlank { "pve" },
+                                    tokenUser = sanitizedUser,
+                                    tokenSecret = sanitizedSecret,
+                                    sshUser = sshUser.trim().ifBlank { "root" },
+                                    sshPort = sshPortText.toIntOrNull() ?: 22,
+                                    sshPrivateKey = sshPrivateKey.trim(),
+                                    sshPassword = sshPassword.trim(),
+                                    allowSelfSignedSsl = allowSelfSignedSsl
+                                )
+                                onSave(finalNode)
+                            },
+                            enabled = host.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
+                        ) {
+                            Text(if (initialServer != null) "Save Changes" else "Save Configuration")
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showDeleteConfirm && initialServer != null && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete Server") },
+            text = { Text("Are you sure you want to remove '${initialServer.name}' (${initialServer.host}) from TailPulse?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete(initialServer)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed)
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

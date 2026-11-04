@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.VpnKey
@@ -90,7 +91,8 @@ fun FleetScreen(
     onAddServer: () -> Unit,
     onOpenDiscovery: () -> Unit,
     onOpenGuide: () -> Unit,
-    onConfigureDiscoveredDevice: (TailscaleDevice) -> Unit
+    onConfigureDiscoveredDevice: (TailscaleDevice) -> Unit,
+    onEditServer: (ServerNode) -> Unit
 ) {
     val onlineCount = snapshots.values.count { it.isOnline }
     val totalCount = servers.size
@@ -246,7 +248,8 @@ fun FleetScreen(
                     ServerCard(
                         server = server,
                         snapshot = snapshot,
-                        onClick = { onSelectServer(server) }
+                        onClick = { onSelectServer(server) },
+                        onEdit = { onEditServer(server) }
                     )
                 }
             }
@@ -432,7 +435,8 @@ fun UnconfiguredDeviceCard(
 fun ServerCard(
     server: ServerNode,
     snapshot: ServerHealthSnapshot?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onEdit: () -> Unit
 ) {
     val isOnline = snapshot?.isOnline == true
     val typeIcon: ImageVector = when (server.type) {
@@ -514,10 +518,24 @@ fun ServerCard(
                         }
                     }
                 }
-                StatusBadge(
-                    isOnline = isOnline,
-                    pingMs = snapshot?.pingMs ?: 0
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusBadge(
+                        isOnline = isOnline,
+                        pingMs = snapshot?.pingMs ?: 0
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Edit Configuration",
+                            tint = TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))

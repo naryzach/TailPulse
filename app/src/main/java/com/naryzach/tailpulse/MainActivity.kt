@@ -93,6 +93,10 @@ fun MainContent(viewModel: FleetViewModel) {
                         else -> Screen.HOST_DETAIL
                     }
                 },
+                onEditServer = { server ->
+                    editingServer = server
+                    showAddServerDialog = true
+                },
                 onAddServer = {
                     editingServer = null
                     showAddServerDialog = true
@@ -128,6 +132,10 @@ fun MainContent(viewModel: FleetViewModel) {
                         viewModel.selectServer(null)
                     },
                     onRefresh = { viewModel.refreshServer(selectedServer) },
+                    onEdit = {
+                        editingServer = selectedServer
+                        showAddServerDialog = true
+                    },
                     onGuestAction = { vmid, isLxc, action ->
                         viewModel.triggerGuestAction(selectedServer, vmid, isLxc, action)
                     }
@@ -148,7 +156,11 @@ fun MainContent(viewModel: FleetViewModel) {
                         currentScreen = Screen.FLEET
                         viewModel.selectServer(null)
                     },
-                    onRefresh = { viewModel.refreshServer(selectedServer) }
+                    onRefresh = { viewModel.refreshServer(selectedServer) },
+                    onEdit = {
+                        editingServer = selectedServer
+                        showAddServerDialog = true
+                    }
                 )
             } else {
                 currentScreen = Screen.FLEET
@@ -173,6 +185,15 @@ fun MainContent(viewModel: FleetViewModel) {
                 viewModel.saveServer(newServer)
                 showAddServerDialog = false
                 editingServer = null
+            },
+            onDelete = { serverToDelete ->
+                viewModel.deleteServer(serverToDelete.id)
+                showAddServerDialog = false
+                editingServer = null
+                if (selectedServerId == serverToDelete.id) {
+                    currentScreen = Screen.FLEET
+                    viewModel.selectServer(null)
+                }
             }
         )
     }
