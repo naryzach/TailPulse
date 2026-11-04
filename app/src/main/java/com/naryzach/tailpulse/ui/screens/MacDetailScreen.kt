@@ -103,7 +103,7 @@ fun MacDetailScreen(
                 .fillMaxSize()
                 .padding(padding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Machine Specs Card
             item {
@@ -112,19 +112,21 @@ fun MacDetailScreen(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceDark)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     text = metrics?.cpuModel?.ifBlank { "Apple Silicon" } ?: "Apple Mac",
                                     fontSize = 16.sp,
+                                    lineHeight = 22.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary
                                 )
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = "${metrics?.cpuLogicalCores ?: 0} CPU Cores • macOS ${metrics?.osVersion ?: ""}",
                                     fontSize = 12.sp,
@@ -135,7 +137,7 @@ fun MacDetailScreen(
                             StatusBadge(isOnline = snapshot?.isOnline == true, pingMs = snapshot?.pingMs ?: 0)
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -143,6 +145,7 @@ fun MacDetailScreen(
                         ) {
                             Column {
                                 Text(text = "Hostname", fontSize = 11.sp, color = TextMuted)
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = metrics?.hostname?.ifBlank { server.host } ?: server.host,
                                     fontSize = 12.sp,
@@ -152,6 +155,7 @@ fun MacDetailScreen(
                             }
                             Column {
                                 Text(text = "Load Average", fontSize = 11.sp, color = TextMuted)
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = metrics?.loadAverage?.joinToString(", ") { String.format("%.2f", it) } ?: "N/A",
                                     fontSize = 12.sp,
@@ -161,6 +165,7 @@ fun MacDetailScreen(
                             }
                             Column {
                                 Text(text = "Uptime", fontSize = 11.sp, color = TextMuted)
+                                Spacer(modifier = Modifier.height(2.dp))
                                 val days = (metrics?.uptimeSeconds ?: 0) / 86400
                                 val hours = ((metrics?.uptimeSeconds ?: 0) % 86400) / 3600
                                 Text(
@@ -185,7 +190,7 @@ fun MacDetailScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     MetricGaugeCard(
                         title = "CPU Load",
@@ -218,7 +223,7 @@ fun MacDetailScreen(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceDark)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         CpuCoreGrid(coreUsages = metrics?.coreUsages ?: emptyList())
                     }
                 }
@@ -236,14 +241,14 @@ fun MacDetailScreen(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceDark)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         Text(
                             text = "UNIFIED MEMORY BREAKDOWN",
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             color = TextSecondary,
-                            modifier = Modifier.padding(bottom = 12.dp)
+                            modifier = Modifier.padding(bottom = 14.dp)
                         )
 
                         MetricBar(
@@ -283,14 +288,14 @@ fun MacDetailScreen(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceDark)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         Text(
                             text = "APFS DISK VOLUMES",
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             color = TextSecondary,
-                            modifier = Modifier.padding(bottom = 12.dp)
+                            modifier = Modifier.padding(bottom = 14.dp)
                         )
 
                         val partitions = metrics?.partitions ?: emptyList()
@@ -304,7 +309,7 @@ fun MacDetailScreen(
                                     title = "${part.mountpoint} (${part.fstype})",
                                     percent = part.percent,
                                     detailText = String.format("%.1f / %.1f GB", usedGb, totalGb),
-                                    modifier = Modifier.padding(bottom = 10.dp)
+                                    modifier = Modifier.padding(bottom = 12.dp)
                                 )
                             }
                         }
@@ -321,20 +326,20 @@ fun MacDetailScreen(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = SurfaceDark)
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                        Column(modifier = Modifier.padding(18.dp)) {
                             Text(
                                 text = "TEMPERATURE SENSORS",
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 color = TextSecondary,
-                                modifier = Modifier.padding(bottom = 12.dp)
+                                modifier = Modifier.padding(bottom = 14.dp)
                             )
                             temps.forEach { sensor ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
+                                        .padding(vertical = 5.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {

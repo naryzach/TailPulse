@@ -35,11 +35,12 @@ fun CpuCoreGrid(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = "CPU Core Breakdown (${coreUsages.size} Cores)",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            text = "CPU CORE BREAKDOWN (${coreUsages.size} CORES)",
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
             color = TextSecondary,
-            modifier = Modifier.padding(bottom = 8.dp)
+            modifier = Modifier.padding(bottom = 10.dp)
         )
 
         // Split cores into rows of 2
@@ -48,8 +49,8 @@ fun CpuCoreGrid(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(vertical = 3.5.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 rowCores.forEachIndexed { colIndex, usage ->
                     val coreNum = rowIndex * 2 + colIndex
@@ -63,10 +64,11 @@ fun CpuCoreGrid(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(SurfaceVariantDark)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = "C$coreNum",
@@ -74,14 +76,14 @@ fun CpuCoreGrid(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             color = TextSecondary,
-                            modifier = Modifier.padding(end = 6.dp)
+                            modifier = Modifier.padding(end = 8.dp)
                         )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(SurfaceVariantDark.copy(alpha = 0.5f))
+                                .background(SurfaceVariantDark.copy(alpha = 0.6f))
                         ) {
                             Box(
                                 modifier = Modifier
@@ -97,11 +99,10 @@ fun CpuCoreGrid(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Medium,
                             color = TextPrimary,
-                            modifier = Modifier.padding(start = 6.dp)
+                            modifier = Modifier.padding(start = 8.dp)
                         )
                     }
                 }
-                // If odd number of cores, fill space
                 if (rowCores.size == 1) {
                     Spacer(modifier = Modifier.weight(1f))
                 }

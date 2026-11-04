@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,11 +42,11 @@ fun StatusBadge(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(SurfaceVariantDark)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 9.dp, vertical = 5.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(7.dp)
                 .clip(CircleShape)
                 .background(dotColor)
         )
@@ -55,6 +54,7 @@ fun StatusBadge(
         Text(
             text = text,
             fontSize = 11.sp,
+            lineHeight = 14.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
             color = if (isOnline) TextPrimary else TextSecondary

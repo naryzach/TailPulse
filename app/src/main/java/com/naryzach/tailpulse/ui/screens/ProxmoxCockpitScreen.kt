@@ -170,7 +170,7 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             // Node Info Card
@@ -179,19 +179,21 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceDark)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(18.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                text = status?.cpuinfo?.model ?: "Proxmox VE Server",
-                                fontSize = 15.sp,
+                                text = status?.cpuinfo?.model?.ifBlank { "Proxmox VE Node" } ?: "Proxmox VE Node",
+                                fontSize = 16.sp,
+                                lineHeight = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary
                             )
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = "${status?.cpuinfo?.cpus ?: 0} Cores (${status?.cpuinfo?.sockets ?: 1} Socket) • ${status?.cpuinfo?.mhz ?: "0"} MHz",
                                 fontSize = 12.sp,
@@ -202,7 +204,7 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                         StatusBadge(isOnline = snapshot?.isOnline == true, pingMs = snapshot?.pingMs ?: 0)
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -210,6 +212,7 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                     ) {
                         Column {
                             Text(text = "Kernel Version", fontSize = 11.sp, color = TextMuted)
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = status?.kversion?.split(" ")?.firstOrNull() ?: "Linux",
                                 fontSize = 12.sp,
@@ -219,8 +222,9 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                         }
                         Column {
                             Text(text = "PVE Version", fontSize = 11.sp, color = TextMuted)
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = status?.pveversion ?: "Proxmox VE 8.x",
+                                text = status?.pveversion?.ifBlank { "Proxmox VE 8.x" } ?: "Proxmox VE",
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = AccentOrange
@@ -228,6 +232,7 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                         }
                         Column {
                             Text(text = "Uptime", fontSize = 11.sp, color = TextMuted)
+                            Spacer(modifier = Modifier.height(2.dp))
                             val days = (status?.uptime ?: 0) / 86400
                             val hours = ((status?.uptime ?: 0) % 86400) / 3600
                             Text(
@@ -248,13 +253,9 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
             val usedRamGb = (status?.memory?.used ?: 0) / (1024f * 1024f * 1024f)
             val ramPct = if (totalRamGb > 0) (usedRamGb / totalRamGb * 100f) else 0f
 
-            val totalRootGb = (status?.rootfs?.total ?: 0) / (1024f * 1024f * 1024f)
-            val usedRootGb = (status?.rootfs?.used ?: 0) / (1024f * 1024f * 1024f)
-            val rootPct = if (totalRootGb > 0) (usedRootGb / totalRootGb * 100f) else 0f
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 MetricGaugeCard(
                     title = "CPU Load",
@@ -282,14 +283,14 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceDark)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(18.dp)) {
                     Text(
                         text = "SYSTEM METRICS",
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary,
-                        modifier = Modifier.padding(bottom = 12.dp)
+                        modifier = Modifier.padding(bottom = 14.dp)
                     )
 
                     val totalRamGb = (status?.memory?.total ?: 0) / (1024f * 1024f * 1024f)
@@ -298,7 +299,7 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                         title = "Physical RAM",
                         percent = if (totalRamGb > 0) (usedRamGb / totalRamGb * 100f) else 0f,
                         detailText = String.format("%.1f / %.1f GB", usedRamGb, totalRamGb),
-                        modifier = Modifier.padding(bottom = 14.dp)
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
 
                     val totalSwapGb = (status?.swap?.total ?: 0) / (1024f * 1024f * 1024f)
@@ -307,7 +308,7 @@ fun ProxmoxOverviewTab(server: ServerNode, snapshot: ServerHealthSnapshot?) {
                         title = "Swap Memory",
                         percent = if (totalSwapGb > 0) (usedSwapGb / totalSwapGb * 100f) else 0f,
                         detailText = String.format("%.1f / %.1f GB", usedSwapGb, totalSwapGb),
-                        modifier = Modifier.padding(bottom = 14.dp)
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
 
                     val totalRootGb = (status?.rootfs?.total ?: 0) / (1024f * 1024f * 1024f)
@@ -419,18 +420,21 @@ fun GuestCard(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = SurfaceDark)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(guestTypeColor.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = guestTypeLabel,
@@ -440,7 +444,7 @@ fun GuestCard(
                             color = guestTypeColor
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = guest.name.ifBlank { "ID ${guest.vmid}" },
                         fontSize = 15.sp,
@@ -455,14 +459,20 @@ fun GuestCard(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceVariantDark)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
                             .background(statusColor)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = guest.status.uppercase(),
                         fontSize = 10.sp,
@@ -474,7 +484,7 @@ fun GuestCard(
             }
 
             if (isRunning) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 MetricBar(
                     title = "vCPU Usage (${guest.cpus} vCPUs)",
                     percent = (guest.cpu * 100.0).toFloat().coerceIn(0f, 100f),
@@ -495,7 +505,7 @@ fun GuestCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Action Buttons (Cockpit level control)
             Row(
@@ -505,25 +515,28 @@ fun GuestCard(
                 if (isRunning) {
                     OutlinedButton(
                         onClick = { onRequestAction("Reboot") },
-                        modifier = Modifier.padding(end = 8.dp)
+                        modifier = Modifier.padding(end = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(imageVector = Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(text = "Reboot", fontSize = 12.sp)
                     }
                     OutlinedButton(
-                        onClick = { onRequestAction("Shutdown") }
+                        onClick = { onRequestAction("Shutdown") },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(16.dp), tint = AccentRed)
+                        Icon(imageVector = Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(15.dp), tint = AccentRed)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(text = "Shutdown", fontSize = 12.sp, color = AccentRed)
                     }
                 } else {
                     Button(
                         onClick = { onRequestAction("Start") },
-                        colors = ButtonDefaults.buttonColors(containerColor = SecondaryTeal)
+                        colors = ButtonDefaults.buttonColors(containerColor = SecondaryTeal),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(text = "Start", fontSize = 12.sp)
                     }

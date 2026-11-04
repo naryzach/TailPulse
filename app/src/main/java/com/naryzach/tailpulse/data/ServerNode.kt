@@ -4,14 +4,21 @@ import kotlinx.serialization.Serializable
 
 enum class ServerType {
     PROXMOX,
-    MACOS_PULSE,
-    LINUX_PULSE,
-    GENERIC_HTTP
+    MACOS,
+    LINUX,
+    GENERIC_HOST
+}
+
+enum class ConnectionMode {
+    PROXMOX_API, // Proxmox VE REST API over HTTPS:8006
+    DIRECT_SSH,   // Pure native SSH over port 22
+    PULSE_AGENT   // Micro-agent over HTTP:9190
 }
 
 enum class AuthType {
-    PROXMOX_TOKEN, // PVEAPIToken=USER@REALM!TOKENID=UUID
-    BEARER_TOKEN,  // Optional HTTP token
+    PROXMOX_TOKEN, // PVEAPIToken=USER@REALM!TOKENID=SECRET
+    SSH_KEY,       // SSH private key (ed25519, rsa)
+    SSH_PASSWORD,  // Standard SSH password
     NONE
 }
 
@@ -20,13 +27,23 @@ data class ServerNode(
     val id: String,
     val name: String,
     val type: ServerType,
-    val host: String, // e.g. "100.64.0.124" or "mac-mini.your-tailnet.ts.net"
-    val port: Int, // 8006 for Proxmox, 9190 for Pulse Agent
-    val authType: AuthType = AuthType.NONE,
-    val tokenUser: String = "", // e.g. "root@pam!tailpulse"
-    val tokenSecret: String = "", // Token UUID secret
-    val pveNodeName: String = "pve", // Proxmox node name
+    val host: String, // e.g. "100.64.0.124" or MagicDNS hostname
+    val port: Int = 8006,
+    val connectionMode: ConnectionMode = ConnectionMode.PROXMOX_API,
+    val authType: AuthType = AuthType.PROXMOX_TOKEN,
+    // Proxmox REST API credentials
+    val pveNodeName: String = "pve",
+    val tokenUser: String = "root@pam!tailpulse",
+    val tokenSecret: String = "",
+    // SSH credentials (for Proxmox, Mac, Linux)
+    val sshUser: String = "root",
+    val sshPort: Int = 22,
+    val sshPrivateKey: String = "",
+    val sshPassword: String = "",
+    // Options
     val allowSelfSignedSsl: Boolean = true,
     val refreshIntervalSec: Int = 5,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val isAutoDiscovered: Boolean = false,
+    val tailscaleOs: String = ""
 )

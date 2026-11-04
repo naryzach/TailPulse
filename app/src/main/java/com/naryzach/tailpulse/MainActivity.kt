@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.naryzach.tailpulse.data.ConnectionMode
 import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerType
 import com.naryzach.tailpulse.ui.screens.AddEditServerDialog
@@ -19,8 +20,10 @@ import com.naryzach.tailpulse.ui.screens.FleetScreen
 import com.naryzach.tailpulse.ui.screens.MacDetailScreen
 import com.naryzach.tailpulse.ui.screens.ProxmoxCockpitScreen
 import com.naryzach.tailpulse.ui.screens.SetupGuideScreen
+import com.naryzach.tailpulse.ui.screens.TailscaleDiscoveryDialog
 import com.naryzach.tailpulse.ui.theme.TailPulseTheme
 import com.naryzach.tailpulse.ui.viewmodel.FleetViewModel
+import java.util.UUID
 
 enum class Screen {
     FLEET,
@@ -51,8 +54,16 @@ fun MainContent(viewModel: FleetViewModel) {
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val selectedServerId by viewModel.selectedServerId.collectAsState()
 
+    // Tailscale auto-discovery state
+    val discoveredDevices by viewModel.discoveredDevices.collectAsState()
+    val isDiscoveringTailnet by viewModel.isDiscoveringTailnet.collectAsState()
+    val tailnetError by viewModel.tailnetError.collectAsState()
+    val tailscaleApiKey by viewModel.tailscaleApiKey.collectAsState()
+    val tailscaleTailnet by viewModel.tailscaleTailnet.collectAsState()
+
     var currentScreen by remember { mutableStateOf(Screen.FLEET) }
     var showAddServerDialog by remember { mutableStateOf(false) }
+    var showDiscoveryDialog by remember { mutableStateOf(false) }
     var editingServer by remember { mutableStateOf<ServerNode?>(null) }
 
     val selectedServer = servers.find { it.id == selectedServerId }
@@ -67,20 +78,38 @@ fun MainContent(viewModel: FleetViewModel) {
             FleetScreen(
                 servers = servers,
                 snapshots = snapshots,
+                discoveredDevices = discoveredDevices,
                 isRefreshing = isRefreshing,
                 onRefresh = { viewModel.refreshAll() },
                 onSelectServer = { server ->
                     viewModel.selectServer(server.id)
-                    currentScreen = when (server.type) {
-                        ServerType.PROXMOX -> Screen.PROXMOX_COCKPIT
-                        ServerType.MACOS_PULSE, ServerType.LINUX_PULSE, ServerType.GENERIC_HTTP -> Screen.MAC_DETAIL
+                    currentScreen = when {
+                        server.type == ServerType.PROXMOX && server.connectionMode == ConnectionMode.PROXMOX_API -> {
+                            Screen.PROXMOX_COCKPIT
+                        }
+                        else -> Screen.MAC_DETAIL
                     }
                 },
                 onAddServer = {
                     editingServer = null
                     showAddServerDialog = true
                 },
-                onOpenGuide = { currentScreen = Screen.GUIDE }
+                onOpenDiscovery = { showDiscoveryDialog = true },
+                onOpenGuide = { currentScreen = Screen.GUIDE },
+                onConfigureDiscoveredDevice = { device ->
+                    val inferredType = device.inferredServerType
+                    editingServer = ServerNode(
+                        id = UUID.randomUUID().toString(),
+                        name = device.cleanName,
+                        type = inferredType,
+                        host = device.tailscaleIpv4,
+                        port = if (inferredType == ServerType.PROXMOX) 8006 else 9190,
+                        connectionMode = if (inferredType == ServerType.PROXMOX) ConnectionMode.PROXMOX_API else ConnectionMode.PULSE_AGENT,
+                        isAutoDiscovered = true,
+                        tailscaleOs = device.os
+                    )
+                    showAddServerDialog = true
+                }
             )
         }
 
@@ -129,10 +158,42 @@ fun MainContent(viewModel: FleetViewModel) {
     if (showAddServerDialog) {
         AddEditServerDialog(
             initialServer = editingServer,
-            onDismiss = { showAddServerDialog = false },
+            onDismiss = {
+                showAddServerDialog = false
+                editingServer = null
+            },
             onSave = { newServer ->
                 viewModel.saveServer(newServer)
                 showAddServerDialog = false
+                editingServer = null
+            }
+        )
+    }
+
+    if (showDiscoveryDialog) {
+        TailscaleDiscoveryDialog(
+            initialApiKey = tailscaleApiKey,
+            initialTailnet = tailscaleTailnet,
+            discoveredDevices = discoveredDevices,
+            configuredServers = servers,
+            isLoading = isDiscoveringTailnet,
+            errorMessage = tailnetError,
+            onDismiss = { showDiscoveryDialog = false },
+            onDiscover = { key, net -> viewModel.discoverTailnet(key, net) },
+            onSelectDeviceToConfigure = { device ->
+                showDiscoveryDialog = false
+                val inferredType = device.inferredServerType
+                editingServer = ServerNode(
+                    id = UUID.randomUUID().toString(),
+                    name = device.cleanName,
+                    type = inferredType,
+                    host = device.tailscaleIpv4,
+                    port = if (inferredType == ServerType.PROXMOX) 8006 else 9190,
+                    connectionMode = if (inferredType == ServerType.PROXMOX) ConnectionMode.PROXMOX_API else ConnectionMode.PULSE_AGENT,
+                    isAutoDiscovered = true,
+                    tailscaleOs = device.os
+                )
+                showAddServerDialog = true
             }
         )
     }

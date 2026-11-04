@@ -3,27 +3,33 @@ package com.naryzach.tailpulse.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.naryzach.tailpulse.data.ConnectionMode
 import com.naryzach.tailpulse.data.PulseMetrics
 import com.naryzach.tailpulse.data.PveNodeStatus
 import com.naryzach.tailpulse.data.ServerHealthSnapshot
 import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerRepository
 import com.naryzach.tailpulse.data.ServerType
+import com.naryzach.tailpulse.data.TailscaleDevice
 import com.naryzach.tailpulse.network.ProxmoxService
 import com.naryzach.tailpulse.network.PulseAgentService
+import com.naryzach.tailpulse.network.TailscaleService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class FleetViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ServerRepository(application)
     private val proxmoxService = ProxmoxService()
     private val pulseService = PulseAgentService()
+    private val tailscaleService = TailscaleService()
 
     private val _servers = MutableStateFlow<List<ServerNode>>(emptyList())
     val servers: StateFlow<List<ServerNode>> = _servers.asStateFlow()
@@ -37,9 +43,30 @@ class FleetViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedServerId = MutableStateFlow<String?>(null)
     val selectedServerId: StateFlow<String?> = _selectedServerId.asStateFlow()
 
+    // Tailscale discovery state
+    private val _discoveredDevices = MutableStateFlow<List<TailscaleDevice>>(emptyList())
+    val discoveredDevices: StateFlow<List<TailscaleDevice>> = _discoveredDevices.asStateFlow()
+
+    private val _isDiscoveringTailnet = MutableStateFlow(false)
+    val isDiscoveringTailnet: StateFlow<Boolean> = _isDiscoveringTailnet.asStateFlow()
+
+    private val _tailnetError = MutableStateFlow<String?>(null)
+    val tailnetError: StateFlow<String?> = _tailnetError.asStateFlow()
+
+    private val _tailscaleApiKey = MutableStateFlow("")
+    val tailscaleApiKey: StateFlow<String> = _tailscaleApiKey.asStateFlow()
+
+    private val _tailscaleTailnet = MutableStateFlow("")
+    val tailscaleTailnet: StateFlow<String> = _tailscaleTailnet.asStateFlow()
+
     private var pollingJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            _tailscaleApiKey.value = repository.tailscaleApiKeyFlow.first()
+            _tailscaleTailnet.value = repository.tailscaleTailnetFlow.first()
+        }
+
         viewModelScope.launch {
             repository.serversFlow.collect { list ->
                 _servers.value = list
@@ -85,9 +112,20 @@ class FleetViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshServerInternal(server: ServerNode) {
-        when (server.type) {
-            ServerType.PROXMOX -> pollProxmox(server)
-            ServerType.MACOS_PULSE, ServerType.LINUX_PULSE, ServerType.GENERIC_HTTP -> pollPulseAgent(server)
+        when {
+            server.connectionMode == ConnectionMode.PROXMOX_API || server.type == ServerType.PROXMOX -> {
+                pollProxmox(server)
+            }
+            server.connectionMode == ConnectionMode.PULSE_AGENT ||
+                    server.type == ServerType.MACOS ||
+                    server.type == ServerType.LINUX ||
+                    server.type == ServerType.GENERIC_HOST -> {
+                pollPulseAgent(server)
+            }
+            server.connectionMode == ConnectionMode.DIRECT_SSH -> {
+                // If direct SSH is chosen without agent, we probe port/host reachability
+                pollSshHost(server)
+            }
         }
     }
 
@@ -179,10 +217,59 @@ class FleetViewModel(application: Application) : AndroidViewModel(application) {
                     serverId = server.id,
                     isOnline = false,
                     pingMs = 0,
-                    errorMessage = res.exceptionOrNull()?.localizedMessage ?: "Agent offline",
+                    errorMessage = res.exceptionOrNull()?.localizedMessage ?: "Host / Agent offline",
                     rawPulseMetrics = prev?.rawPulseMetrics
                 ))
             }
+        }
+    }
+
+    private suspend fun pollSshHost(server: ServerNode) {
+        // Quick socket reachability check for SSH port
+        val startPing = System.currentTimeMillis()
+        try {
+            val socket = java.net.Socket()
+            socket.connect(java.net.InetSocketAddress(server.host, server.sshPort), 3000)
+            socket.close()
+            val pingMs = System.currentTimeMillis() - startPing
+
+            _snapshots.update { current ->
+                current + (server.id to ServerHealthSnapshot(
+                    serverId = server.id,
+                    isOnline = true,
+                    pingMs = pingMs,
+                    cpuPercent = 0f,
+                    ramPercent = 0f,
+                    diskPercent = 0f
+                ))
+            }
+        } catch (e: Exception) {
+            _snapshots.update { current ->
+                current + (server.id to ServerHealthSnapshot(
+                    serverId = server.id,
+                    isOnline = false,
+                    pingMs = 0,
+                    errorMessage = "SSH port unreachable: ${e.localizedMessage}"
+                ))
+            }
+        }
+    }
+
+    fun discoverTailnet(apiKey: String, tailnet: String) {
+        viewModelScope.launch {
+            _isDiscoveringTailnet.value = true
+            _tailnetError.value = null
+            repository.setTailscaleConfig(apiKey, tailnet)
+            _tailscaleApiKey.value = apiKey
+            _tailscaleTailnet.value = tailnet
+
+            val res = tailscaleService.fetchTailnetDevices(apiKey, tailnet)
+            if (res.isSuccess) {
+                _discoveredDevices.value = res.getOrThrow()
+            } else {
+                _tailnetError.value = res.exceptionOrNull()?.localizedMessage ?: "Tailnet discovery failed"
+            }
+            _isDiscoveringTailnet.value = false
         }
     }
 

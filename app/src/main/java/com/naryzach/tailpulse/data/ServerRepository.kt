@@ -15,55 +15,31 @@ private val Context.dataStore by preferencesDataStore(name = "tailpulse_config")
 
 class ServerRepository(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
     private val SERVERS_KEY = stringPreferencesKey("servers_list_json")
+    private val TAILSCALE_API_KEY = stringPreferencesKey("tailscale_api_key")
+    private val TAILSCALE_TAILNET = stringPreferencesKey("tailscale_tailnet")
 
-    private val defaultServers = listOf(
-        ServerNode(
-            id = "pve-default",
-            name = "Proxmox VE (Homelab)",
-            type = ServerType.PROXMOX,
-            host = "100.64.0.124",
-            port = 8006,
-            authType = AuthType.PROXMOX_TOKEN,
-            tokenUser = "root@pam!tailpulse",
-            tokenSecret = "",
-            pveNodeName = "pve",
-            allowSelfSignedSsl = true,
-            refreshIntervalSec = 5
-        ),
-        ServerNode(
-            id = "mac-m4-default",
-            name = "Mac Mini M4",
-            type = ServerType.MACOS_PULSE,
-            host = "100.64.0.18",
-            port = 9190,
-            authType = AuthType.NONE,
-            allowSelfSignedSsl = true,
-            refreshIntervalSec = 5
-        ),
-        ServerNode(
-            id = "docker-default",
-            name = "Docker Host (Debian)",
-            type = ServerType.LINUX_PULSE,
-            host = "100.64.0.59",
-            port = 9190,
-            authType = AuthType.NONE,
-            allowSelfSignedSsl = true,
-            refreshIntervalSec = 5
-        )
-    )
-
+    // Clean initial state: ZERO hardcoded servers
     val serversFlow: Flow<List<ServerNode>> = context.dataStore.data.map { prefs ->
         val rawJson = prefs[SERVERS_KEY]
         if (rawJson.isNullOrBlank()) {
-            defaultServers
+            emptyList()
         } else {
             try {
                 json.decodeFromString<List<ServerNode>>(rawJson)
             } catch (e: Exception) {
-                defaultServers
+                emptyList()
             }
         }
+    }
+
+    val tailscaleApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[TAILSCALE_API_KEY].orEmpty()
+    }
+
+    val tailscaleTailnetFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[TAILSCALE_TAILNET].orEmpty()
     }
 
     suspend fun getServers(): List<ServerNode> {
@@ -72,7 +48,7 @@ class ServerRepository(private val context: Context) {
 
     suspend fun saveServer(server: ServerNode) {
         val current = getServers().toMutableList()
-        val index = current.indexOfFirst { it.id == server.id }
+        val index = current.indexOfFirst { it.id == server.id || (server.host.isNotBlank() && it.host == server.host) }
         if (index >= 0) {
             current[index] = server
         } else {
@@ -91,6 +67,13 @@ class ServerRepository(private val context: Context) {
             if (it.id == serverId) it.copy(isEnabled = !it.isEnabled) else it
         }
         persistServers(current)
+    }
+
+    suspend fun setTailscaleConfig(apiKey: String, tailnet: String) {
+        context.dataStore.edit { prefs ->
+            prefs[TAILSCALE_API_KEY] = apiKey.trim()
+            prefs[TAILSCALE_TAILNET] = tailnet.trim()
+        }
     }
 
     private suspend fun persistServers(list: List<ServerNode>) {

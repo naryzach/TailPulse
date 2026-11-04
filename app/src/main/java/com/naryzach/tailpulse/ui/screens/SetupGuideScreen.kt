@@ -21,13 +21,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -41,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +72,7 @@ fun SetupGuideScreen(onBack: () -> Unit) {
             CenterAlignedTopAppBar(
                 title = {
                     Text(
-                        text = "Minimal Setup Guide",
+                        text = "Setup & Architecture Guide",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
@@ -96,20 +93,70 @@ fun SetupGuideScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 .padding(padding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Proxmox Zero-Install Card
+            // Tailscale Auto-Discovery Card
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceDark)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(PrimaryBlue.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(imageVector = Icons.Default.Security, contentDescription = null, tint = PrimaryBlue)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "1. Auto-Discovering on Tailnet",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "Zero hardcoded computers — discover fleet dynamically",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = "TailPulse does not hardcode any machine names or IPs. Tap the Shield / Auto-Scan icon at the top of the Fleet screen:\n\n" +
+                                    "• Enter your Tailnet name (e.g. yourname.ts.net)\n" +
+                                    "• Enter a Tailscale API Key (from login.tailscale.com/admin/settings/keys)\n" +
+                                    "• TailPulse automatically discovers every device online on your Tailnet with its Tailscale IP and operating system.\n\n" +
+                                    "Because Tailscale does not have access to your server credentials, newly discovered nodes appear with an 'Add Keys' button to let you link your SSH key or API token.",
+                            fontSize = 13.sp,
+                            lineHeight = 21.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+
+            // Proxmox Zero-Install & SSH Credentials Card
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(AccentOrange.copy(alpha = 0.2f)),
                                 contentAlignment = Alignment.Center
@@ -119,30 +166,34 @@ fun SetupGuideScreen(onBack: () -> Unit) {
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "1. Proxmox VE (0 Installs)",
+                                    text = "2. Proxmox VE: Two Auth Options",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Uses Proxmox's built-in REST API (Port 8006)",
+                                    text = "Built-in REST API or Direct SSH Key",
                                     fontSize = 12.sp,
                                     color = TextSecondary
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
                         Text(
-                            text = "Proxmox requires ZERO software installation. Simply create an API token in the web interface:\n\n" +
-                                    "1. Open Proxmox Web GUI: https://<proxmox-ip>:8006\n" +
-                                    "2. Navigate to Datacenter -> Permissions -> API Tokens\n" +
-                                    "3. Click Add: User 'root@pam', Token ID 'tailpulse'\n" +
-                                    "4. Uncheck 'Privilege Separation' (or give PVEAuditor role)\n" +
-                                    "5. Copy Token Secret (UUID) into TailPulse.",
+                            text = "You can authenticate to Proxmox VE using either:\n\n" +
+                                    "Option A: Native REST API (Zero software to install)\n" +
+                                    "1. Open Proxmox Web GUI (https://<proxmox-ip>:8006)\n" +
+                                    "2. Go to Datacenter → Permissions → API Tokens → Add\n" +
+                                    "3. User: 'root@pam', Token ID: 'tailpulse'\n" +
+                                    "4. Paste Token Secret (UUID) into TailPulse.\n\n" +
+                                    "Option B: Direct SSH Key / Password\n" +
+                                    "1. When configuring the node, choose 'Direct SSH (Port 22)'\n" +
+                                    "2. Paste your SSH private key (ed25519 or RSA) and set User 'root'\n" +
+                                    "3. TailPulse connects directly over Tailscale without web tokens.",
                             fontSize = 13.sp,
-                            lineHeight = 20.sp,
+                            lineHeight = 21.sp,
                             color = TextSecondary
                         )
                     }
@@ -156,11 +207,11 @@ fun SetupGuideScreen(onBack: () -> Unit) {
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceDark)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(AccentPurple.copy(alpha = 0.2f)),
                                 contentAlignment = Alignment.Center
@@ -170,30 +221,32 @@ fun SetupGuideScreen(onBack: () -> Unit) {
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "2. Mac & Other Computers",
+                                    text = "3. Mac & Linux Workstations",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Ultra-lightweight single-file Python micro-agent",
+                                    text = "Direct SSH or Zero-Dependency Micro-Agent",
                                     fontSize = 12.sp,
                                     color = TextSecondary
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
                         Text(
-                            text = "macOS does not have an open unauthenticated HTTP API by default. To monitor CPU cores, Apple Silicon SoC temperatures, unified memory, and APFS storage with zero overhead, run the tiny standalone 'pulse-agent.py' script (takes ~10MB RAM, zero third-party dependencies):\n\n" +
-                                    "Run directly in Terminal on your Mac:",
+                            text = "Option A: Direct SSH (Built-in to macOS)\n" +
+                                    "Enable 'System Settings → General → Sharing → Remote Login'. Paste your Mac's SSH private key into TailPulse.\n\n" +
+                                    "Option B: Micro-Agent (For Apple Silicon temperatures & unified memory breakdown)\n" +
+                                    "Run the single-file Python script (pure Python standard library, < 15MB RAM):",
                             fontSize = 13.sp,
-                            lineHeight = 20.sp,
+                            lineHeight = 21.sp,
                             color = TextSecondary
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         val macRunCmd = "python3 agent/pulse_agent.py"
                         Box(
@@ -201,7 +254,7 @@ fun SetupGuideScreen(onBack: () -> Unit) {
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(SurfaceVariantDark)
-                                .padding(10.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -230,55 +283,10 @@ fun SetupGuideScreen(onBack: () -> Unit) {
 
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Or register as an automatic macOS background daemon using the provided 'org.tailpulse.agent.plist'. It listens only on your Tailscale interface on port 9190.",
+                            text = "To run as a permanent macOS login service: copy 'org.tailpulse.agent.plist' to ~/Library/LaunchAgents/ and load with launchctl.",
                             fontSize = 12.sp,
+                            lineHeight = 16.sp,
                             color = TextMuted
-                        )
-                    }
-                }
-            }
-
-            // Tailscale Fleet Card
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(PrimaryBlue.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(imageVector = Icons.Default.Security, contentDescription = null, tint = PrimaryBlue)
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "3. Tailnet Connectivity",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = "Secure wireguard mesh across all your devices",
-                                    fontSize = 12.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Text(
-                            text = "As long as Tailscale is running on your Android device and your Mac / Proxmox nodes, TailPulse connects directly using either the Tailscale IP (100.x.x.x) or MagicDNS domain (*.ts.net). No port forwarding or public router openings needed!",
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                            color = TextSecondary
                         )
                     }
                 }
