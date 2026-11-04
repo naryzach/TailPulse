@@ -329,13 +329,23 @@ def get_system_metrics() -> dict:
                         "criticalCelsius": e.critical or 100.0
                     })
 
+        cpu_model = platform.processor() or "CPU"
+        if platform.system() == "Darwin":
+            try:
+                cpu_model = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+            except Exception:
+                cpu_model = "Apple Silicon"
+
+        os_name = "macOS" if platform.system() == "Darwin" else platform.system()
+        os_version = platform.mac_ver()[0] if platform.system() == "Darwin" else platform.release()
+
         return {
             "hostname": platform.node(),
-            "os": platform.system(),
-            "osVersion": platform.release(),
-            "kernel": platform.version(),
+            "os": os_name,
+            "osVersion": os_version,
+            "kernel": platform.version().split(";")[0],
             "uptimeSeconds": get_uptime(),
-            "cpuModel": platform.processor() or "CPU",
+            "cpuModel": cpu_model,
             "cpuPhysicalCores": psutil.cpu_count(logical=False) or 1,
             "cpuLogicalCores": psutil.cpu_count(logical=True) or 1,
             "cpuUsagePercent": psutil.cpu_percent(),
