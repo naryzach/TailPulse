@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 
 enum class ServerType {
     PROXMOX,
+    WINDOWS,
     MACOS,
     LINUX,
     GENERIC_HOST

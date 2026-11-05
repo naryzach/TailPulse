@@ -381,29 +381,38 @@ fun ProxmoxOverviewTab(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1.2f)) {
                                 Text(text = "Kernel Version", fontSize = 11.sp, color = TextMuted)
                                 Spacer(modifier = Modifier.height(2.dp))
+                                val cleanKernel = status.kversion.removePrefix("Linux ").split(" ").firstOrNull()?.ifBlank { null } ?: status.kversion.take(15)
                                 Text(
-                                    text = status.kversion.split(" ").firstOrNull() ?: "Linux",
+                                    text = cleanKernel,
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = TextPrimary
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Column {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(text = "PVE Version", fontSize = 11.sp, color = TextMuted)
                                 Spacer(modifier = Modifier.height(2.dp))
+                                val cleanPve = status.pveversion.removePrefix("pve-manager/").split("/").firstOrNull()?.let { "v$it" } ?: "PVE 8.x"
                                 Text(
-                                    text = status.pveversion.ifBlank { "Proxmox VE 8.x" },
+                                    text = cleanPve,
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = AccentOrange
+                                    color = AccentOrange,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Column {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(0.9f), horizontalAlignment = Alignment.End) {
                                 Text(text = "Uptime", fontSize = 11.sp, color = TextMuted)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 val days = status.uptime / 86400
@@ -412,7 +421,8 @@ fun ProxmoxOverviewTab(
                                     text = "${days}d ${hours}h",
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = TextPrimary
+                                    color = TextPrimary,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -802,10 +812,22 @@ fun ProxmoxStorageTab(storageList: List<PveStorageItem>) {
 
                         Spacer(modifier = Modifier.height(10.dp))
 
+                        val capacityText = if (totalGb >= 1000f) {
+                            String.format("%.2f / %.2f TB", usedGb / 1024f, totalGb / 1024f)
+                        } else {
+                            String.format("%.1f / %.1f GB", usedGb, totalGb)
+                        }
+                        val freeText = if (freeGb >= 1000f) {
+                            String.format("%.2f TB free", freeGb / 1024f)
+                        } else {
+                            String.format("%.1f GB free", freeGb)
+                        }
+
                         MetricBar(
-                            title = "Pool Allocation",
+                            title = pool.storage,
                             percent = pct,
-                            detailText = String.format("%.1f / %.1f GB (%.1f GB Free)", usedGb, totalGb, freeGb)
+                            subtitle = freeText,
+                            detailText = capacityText
                         )
                     }
                 }

@@ -151,6 +151,7 @@ class FleetViewModel(application: Application) : AndroidViewModel(application) {
                 pollProxmox(server)
             }
             server.connectionMode == ConnectionMode.PULSE_AGENT ||
+                    server.type == ServerType.WINDOWS ||
                     server.type == ServerType.MACOS ||
                     server.type == ServerType.LINUX ||
                     server.type == ServerType.GENERIC_HOST -> {

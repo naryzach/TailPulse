@@ -96,16 +96,21 @@ fun HostDetailScreen(
         !metrics?.os.isNullOrBlank() -> metrics!!.os
         !server.tailscaleOs.isBlank() -> {
             when {
+                server.tailscaleOs.contains("windows", ignoreCase = true) -> "Windows"
                 server.tailscaleOs.contains("linux", ignoreCase = true) -> "Linux (Debian)"
                 server.tailscaleOs.contains("mac", ignoreCase = true) || server.tailscaleOs.contains("darwin", ignoreCase = true) -> "macOS"
                 else -> server.tailscaleOs
             }
         }
+        server.type == ServerType.WINDOWS -> "Windows"
         server.type == ServerType.LINUX -> "Linux (Debian)"
         server.type == ServerType.MACOS -> "macOS"
         server.type == ServerType.PROXMOX -> "Proxmox VE"
-        else -> "Unix / Linux"
+        else -> "Unix / Windows"
     }
+
+    val isWindows = server.type == ServerType.WINDOWS ||
+            detectedOs.contains("windows", ignoreCase = true)
 
     val isMac = server.type == ServerType.MACOS ||
             detectedOs.contains("mac", ignoreCase = true) ||
@@ -117,6 +122,7 @@ fun HostDetailScreen(
             detectedOs.contains("ubuntu", ignoreCase = true)
 
     val themeColor: Color = when {
+        isWindows -> PrimaryBlue
         isMac -> AccentPurple
         isLinux -> SecondaryTeal
         server.type == ServerType.PROXMOX -> AccentOrange
@@ -124,6 +130,7 @@ fun HostDetailScreen(
     }
 
     val osIcon: ImageVector = when {
+        isWindows -> Icons.Default.Computer
         isMac -> Icons.Default.LaptopMac
         isLinux -> Icons.Default.Terminal
         server.type == ServerType.PROXMOX -> Icons.Default.Dns
@@ -320,7 +327,11 @@ fun HostDetailScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = if (isLinux) "Linux Pulse Micro-Agent" else "Pulse Micro-Agent",
+                                        text = when {
+                                            isWindows -> "Windows Pulse Micro-Agent"
+                                            isLinux -> "Linux Pulse Micro-Agent"
+                                            else -> "Pulse Micro-Agent"
+                                        },
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TextPrimary
@@ -340,52 +351,150 @@ fun HostDetailScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            Text(
-                                text = if (isLinux) {
-                                    "This Debian / Linux node is responding on your Tailnet. To stream per-core CPU utilization, system RAM, disk partitions, and thermal zones, run the single-file Python micro-agent:"
-                                } else {
-                                    "To stream live CPU core breakdown, unified memory, APFS disks, and thermals, run the micro-agent on this host:"
-                                },
-                                fontSize = 13.sp,
-                                lineHeight = 20.sp,
-                                color = TextSecondary
-                            )
+                            if (isWindows) {
+                                Text(
+                                    text = "To monitor CPU cores, RAM, disks, and thermals on this Windows machine:\n\n" +
+                                            "Step 1: Open Port 9190 in Windows Defender Firewall (Run in Admin PowerShell):",
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    color = TextSecondary
+                                )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
 
-                            val agentCommand = "python3 pulse_agent.py &"
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = SurfaceVariantDark,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                val fwCmd = "New-NetFirewallRule -DisplayName \"TailPulse Agent\" -Direction Inbound -LocalPort 9190 -Protocol TCP -Action Allow"
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = SurfaceVariantDark,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = agentCommand,
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = SecondaryTeal
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            clipboard.setPrimaryClip(ClipData.newPlainText("Agent Command", agentCommand))
-                                            Toast.makeText(context, "Command copied to clipboard", Toast.LENGTH_SHORT).show()
-                                        },
-                                        modifier = Modifier.size(24.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.ContentCopy,
-                                            contentDescription = "Copy Command",
-                                            tint = PrimaryBlue,
-                                            modifier = Modifier.size(16.dp)
+                                        Text(
+                                            text = fwCmd,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = SecondaryTeal,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
+                                        IconButton(
+                                            onClick = {
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("Firewall Rule", fwCmd))
+                                                Toast.makeText(context, "Firewall rule copied", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.ContentCopy,
+                                                contentDescription = "Copy",
+                                                tint = PrimaryBlue,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                Text(
+                                    text = "Step 2: Download & Run Micro-Agent (PowerShell):",
+                                    fontSize = 13.sp,
+                                    color = TextSecondary
+                                )
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                val winAgentCmd = "irm https://raw.githubusercontent.com/naryzach/TailPulse/main/agent/pulse_agent.py -OutFile pulse_agent.py; python pulse_agent.py"
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = SurfaceVariantDark,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = winAgentCmd,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = AccentOrange,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("Run Agent", winAgentCmd))
+                                                Toast.makeText(context, "PowerShell command copied", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.ContentCopy,
+                                                contentDescription = "Copy",
+                                                tint = PrimaryBlue,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = if (isLinux) {
+                                        "This Debian / Linux node is responding on your Tailnet. To stream per-core CPU utilization, system RAM, disk partitions, and thermal zones, run the single-file Python micro-agent:"
+                                    } else {
+                                        "To stream live CPU core breakdown, unified memory, APFS disks, and thermals, run the micro-agent on this host:"
+                                    },
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                    color = TextSecondary
+                                )
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                val agentCommand = "python3 pulse_agent.py &"
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = SurfaceVariantDark,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = agentCommand,
+                                            fontSize = 12.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = SecondaryTeal
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("Agent Command", agentCommand))
+                                                Toast.makeText(context, "Command copied to clipboard", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.ContentCopy,
+                                                contentDescription = "Copy Command",
+                                                tint = PrimaryBlue,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -602,12 +711,24 @@ fun HostDetailScreen(
                                 partitions.forEach { part ->
                                     val usedGb = part.usedBytes / (1024f * 1024f * 1024f)
                                     val totalGb = part.totalBytes / (1024f * 1024f * 1024f)
+                                    val freeGb = (part.totalBytes - part.usedBytes).coerceAtLeast(0L) / (1024f * 1024f * 1024f)
                                     val fsLabel = if (part.fstype.isNotBlank()) " (${part.fstype.uppercase()})" else ""
+                                    val capacityText = if (totalGb >= 1000f) {
+                                        String.format("%.2f / %.2f TB", usedGb / 1024f, totalGb / 1024f)
+                                    } else {
+                                        String.format("%.1f / %.1f GB", usedGb, totalGb)
+                                    }
+                                    val freeText = if (freeGb >= 1000f) {
+                                        String.format("%.2f TB free", freeGb / 1024f)
+                                    } else {
+                                        String.format("%.1f GB free", freeGb)
+                                    }
                                     MetricBar(
                                         title = "${part.mountpoint}$fsLabel",
                                         percent = part.percent,
-                                        detailText = String.format("%.1f / %.1f GB", usedGb, totalGb),
-                                        modifier = Modifier.padding(bottom = 12.dp)
+                                        subtitle = freeText,
+                                        detailText = capacityText,
+                                        modifier = Modifier.padding(bottom = 10.dp)
                                     )
                                 }
                             }

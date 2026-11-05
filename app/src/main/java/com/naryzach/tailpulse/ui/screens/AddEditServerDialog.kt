@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Info
@@ -95,6 +97,7 @@ fun AddEditServerDialog(
         mutableStateOf(
             initialServer?.port?.toString() ?: when (serverType) {
                 ServerType.PROXMOX -> if (connectionMode == ConnectionMode.DIRECT_SSH) "22" else "8006"
+                ServerType.WINDOWS -> if (connectionMode == ConnectionMode.DIRECT_SSH) "22" else "9190"
                 ServerType.MACOS, ServerType.LINUX -> if (connectionMode == ConnectionMode.DIRECT_SSH) "22" else "9190"
                 ServerType.GENERIC_HOST -> "9190"
             }
@@ -144,6 +147,7 @@ fun AddEditServerDialog(
                             .background(
                                 when (serverType) {
                                     ServerType.PROXMOX -> AccentOrange.copy(alpha = 0.2f)
+                                    ServerType.WINDOWS -> PrimaryBlue.copy(alpha = 0.2f)
                                     ServerType.MACOS -> AccentPurple.copy(alpha = 0.2f)
                                     else -> SecondaryTeal.copy(alpha = 0.2f)
                                 }
@@ -153,12 +157,14 @@ fun AddEditServerDialog(
                         Icon(
                             imageVector = when (serverType) {
                                 ServerType.PROXMOX -> Icons.Default.Dns
+                                ServerType.WINDOWS -> Icons.Default.Computer
                                 ServerType.MACOS -> Icons.Default.LaptopMac
                                 else -> Icons.Default.Terminal
                             },
                             contentDescription = null,
                             tint = when (serverType) {
                                 ServerType.PROXMOX -> AccentOrange
+                                ServerType.WINDOWS -> PrimaryBlue
                                 ServerType.MACOS -> AccentPurple
                                 else -> SecondaryTeal
                             },
@@ -194,6 +200,7 @@ fun AddEditServerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -210,6 +217,21 @@ fun AddEditServerDialog(
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AccentOrange.copy(alpha = 0.25f),
                             selectedLabelColor = AccentOrange
+                        )
+                    )
+                    FilterChip(
+                        selected = serverType == ServerType.WINDOWS,
+                        onClick = {
+                            serverType = ServerType.WINDOWS
+                            connectionMode = ConnectionMode.PULSE_AGENT
+                            authType = AuthType.NONE
+                            portText = "9190"
+                            if (name.isBlank()) name = "Windows PC"
+                        },
+                        label = { Text("Windows", fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryBlue.copy(alpha = 0.25f),
+                            selectedLabelColor = PrimaryBlue
                         )
                     )
                     FilterChip(

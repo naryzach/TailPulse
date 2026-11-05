@@ -456,6 +456,7 @@ fun ServerCard(
     val isOnline = snapshot?.isOnline == true
     val typeIcon: ImageVector = when (server.type) {
         ServerType.PROXMOX -> Icons.Default.Dns
+        ServerType.WINDOWS -> Icons.Default.Computer
         ServerType.MACOS -> Icons.Default.LaptopMac
         ServerType.LINUX -> Icons.Default.Computer
         ServerType.GENERIC_HOST -> Icons.Default.Storage
@@ -463,6 +464,7 @@ fun ServerCard(
 
     val typeColor: Color = when (server.type) {
         ServerType.PROXMOX -> AccentOrange
+        ServerType.WINDOWS -> PrimaryBlue
         ServerType.MACOS -> AccentPurple
         ServerType.LINUX -> SecondaryTeal
         ServerType.GENERIC_HOST -> PrimaryBlue
@@ -470,6 +472,7 @@ fun ServerCard(
 
     val typeLabel = when (server.type) {
         ServerType.PROXMOX -> if (server.connectionMode == ConnectionMode.DIRECT_SSH) "PVE (SSH)" else "PROXMOX VE"
+        ServerType.WINDOWS -> if (server.connectionMode == ConnectionMode.DIRECT_SSH) "WINDOWS (SSH)" else "WINDOWS"
         ServerType.MACOS -> if (server.connectionMode == ConnectionMode.DIRECT_SSH) "MACOS (SSH)" else "MACOS"
         ServerType.LINUX -> if (server.connectionMode == ConnectionMode.DIRECT_SSH) "LINUX (SSH)" else "LINUX"
         ServerType.GENERIC_HOST -> "HOST"

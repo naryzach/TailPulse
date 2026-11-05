@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Key
@@ -290,6 +291,145 @@ fun SetupGuideScreen(onBack: () -> Unit) {
                         Text(
                             text = "• macOS launchd daemon: Copy 'org.tailpulse.agent.plist' to ~/Library/LaunchAgents/ and load with launchctl.\n" +
                                     "• Linux systemd service: Copy 'tailpulse-agent.service' to /etc/systemd/system/ and enable with systemctl.",
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = TextMuted
+                        )
+                    }
+                }
+            }
+
+            // Windows PC Setup Card
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(PrimaryBlue.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(imageVector = Icons.Default.Computer, contentDescription = null, tint = PrimaryBlue)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "4. Windows PC Setup Guide",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "Firewall Rule & PowerShell Setup",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = "Windows blocks incoming ports over Tailscale by default. To monitor CPU, RAM, and disks from TailPulse:\n\n" +
+                                    "Step 1: Allow Port 9190 in Windows Firewall\n" +
+                                    "Open PowerShell as Administrator and run:",
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            color = TextSecondary
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        val winFwCmd = "New-NetFirewallRule -DisplayName \"TailPulse Agent\" -Direction Inbound -LocalPort 9190 -Protocol TCP -Action Allow"
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SurfaceVariantDark)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = winFwCmd,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = SecondaryTeal,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                IconButton(
+                                    onClick = { copyToClipboard("Firewall Rule", winFwCmd) },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "Copy",
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = "Step 2: Download & Run the Micro-Agent\n" +
+                                    "Run in PowerShell (pure Python standard library, zero dependencies needed):",
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            color = TextSecondary
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        val winDlCmd = "irm https://raw.githubusercontent.com/naryzach/TailPulse/main/agent/pulse_agent.py -OutFile pulse_agent.py; python pulse_agent.py"
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SurfaceVariantDark)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = winDlCmd,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = AccentOrange,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                IconButton(
+                                    onClick = { copyToClipboard("Download & Run", winDlCmd) },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "Copy",
+                                        tint = TextSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "• To run silently in the background: use 'pythonw pulse_agent.py' or create a basic task in Windows Task Scheduler at logon.\n" +
+                                    "• For per-core CPU breakdown and GPU/motherboard thermals on Windows: optionally install 'pip install psutil'.",
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
                             color = TextMuted

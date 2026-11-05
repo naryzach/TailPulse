@@ -36,6 +36,9 @@ def get_uptime() -> int:
         elif platform.system() == "Linux":
             with open("/proc/uptime", "r") as f:
                 return int(float(f.readline().split()[0]))
+        elif platform.system() == "Windows":
+            import ctypes
+            return int(ctypes.windll.kernel32.GetTickCount64() // 1000)
     except Exception:
         pass
     return int(time.time() - psutil.boot_time()) if HAVE_PSUTIL else 0
@@ -300,6 +303,88 @@ def get_linux_metrics() -> dict:
     }
 
 
+def get_windows_metrics() -> dict:
+    cpu_model = platform.processor() or "Windows Host Processor"
+    logical_cores = os.cpu_count() or 4
+    phys_cores = logical_cores
+
+    # Memory via ctypes (built into Python standard library, zero dependencies)
+    total_ram = 0
+    used_ram = 0
+    free_ram = 0
+    try:
+        import ctypes
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+        stat = MEMORYSTATUSEX()
+        stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+            total_ram = int(stat.ullTotalPhys)
+            free_ram = int(stat.ullAvailPhys)
+            used_ram = total_ram - free_ram
+    except Exception:
+        pass
+
+    # Disk partitions (scan drives C: through Z:)
+    partitions = []
+    try:
+        import shutil
+        import string
+        for letter in string.ascii_uppercase:
+            drive = f"{letter}:\\"
+            if os.path.exists(drive):
+                try:
+                    usage = shutil.disk_usage(drive)
+                    partitions.append({
+                        "mountpoint": f"{letter}:",
+                        "device": f"{letter}:",
+                        "fstype": "NTFS",
+                        "totalBytes": int(usage.total),
+                        "usedBytes": int(usage.used),
+                        "freeBytes": int(usage.free),
+                        "percent": round(usage.used / usage.total * 100, 1) if usage.total > 0 else 0.0
+                    })
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    partitions.sort(key=lambda p: (-p.get("totalBytes", 0), p.get("mountpoint", "")))
+
+    return {
+        "hostname": platform.node(),
+        "os": "Windows",
+        "osVersion": platform.release() or "Windows 11/10",
+        "kernel": platform.version(),
+        "uptimeSeconds": get_uptime(),
+        "cpuModel": cpu_model,
+        "cpuPhysicalCores": phys_cores,
+        "cpuLogicalCores": logical_cores,
+        "cpuUsagePercent": 0.0,
+        "coreUsages": [],
+        "loadAverage": [],
+        "ramTotalBytes": total_ram,
+        "ramUsedBytes": used_ram,
+        "ramFreeBytes": free_ram,
+        "ramWiredBytes": 0,
+        "ramCompressedBytes": 0,
+        "swapTotalBytes": 0,
+        "swapUsedBytes": 0,
+        "temperatures": [],
+        "partitions": partitions
+    }
+
+
 def get_system_metrics() -> dict:
     if HAVE_PSUTIL:
         # High resolution psutil collector
@@ -381,6 +466,8 @@ def get_system_metrics() -> dict:
     # Fallback to pure native collectors
     if platform.system() == "Darwin":
         return get_mac_metrics()
+    elif platform.system() == "Windows":
+        return get_windows_metrics()
     return get_linux_metrics()
 
 

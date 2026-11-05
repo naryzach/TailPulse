@@ -256,12 +256,14 @@ fun DiscoveredDeviceCard(
     val type = device.inferredServerType
     val typeIcon = when (type) {
         ServerType.PROXMOX -> Icons.Default.Dns
+        ServerType.WINDOWS -> Icons.Default.Computer
         ServerType.MACOS -> Icons.Default.LaptopMac
         ServerType.LINUX -> Icons.Default.Computer
         ServerType.GENERIC_HOST -> Icons.Default.Computer
     }
     val typeColor = when (type) {
         ServerType.PROXMOX -> AccentOrange
+        ServerType.WINDOWS -> PrimaryBlue
         ServerType.MACOS -> AccentPurple
         ServerType.LINUX -> SecondaryTeal
         ServerType.GENERIC_HOST -> PrimaryBlue

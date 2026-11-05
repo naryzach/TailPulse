@@ -27,6 +27,7 @@ data class TailscaleDevice(
     val inferredServerType: ServerType
         get() = when {
             cleanName.contains("pve", ignoreCase = true) || cleanName.contains("proxmox", ignoreCase = true) -> ServerType.PROXMOX
+            os.contains("windows", ignoreCase = true) -> ServerType.WINDOWS
             os.equals("macOS", ignoreCase = true) || os.equals("darwin", ignoreCase = true) -> ServerType.MACOS
             os.equals("linux", ignoreCase = true) -> ServerType.LINUX
             else -> ServerType.GENERIC_HOST

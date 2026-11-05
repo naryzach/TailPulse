@@ -89,15 +89,17 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "out/TailPulse-$VERSION.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "out/TailPulse-$VERSION-debug.apk"
           [ ! -f app/build/outputs/mapping/release/mapping.txt ] || cp app/build/outputs/mapping/release/mapping.txt "out/TailPulse-$VERSION-mapping.txt"
+          cp agent/pulse_agent.py "out/pulse_agent.py"
           FILES=$(ls out/*)
           (cd out && sha256sum * > SHA256SUMS)
           PREV=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
           {
             echo "TailPulse $VERSION"
             echo
-            echo "- Install: **TailPulse-$VERSION.apk**. It is signed with the same key as every earlier sideloaded build, so it updates an installed copy in place."
-            echo "- Debug build for testing: **TailPulse-$VERSION-debug.apk** (same key, so it installs over a debug copy)."
-            echo "- Checksums (SHA-256) of the files in this release: SHA256SUMS"
+            echo "- Android App: **TailPulse-$VERSION.apk** (Updates installed copy in place)."
+            echo "- Micro-Agent Script: **pulse_agent.py** (Single-file Python daemon to stream CPU, RAM, disks, and thermals from Windows, Mac, or Linux)."
+            echo "- Debug build: **TailPulse-$VERSION-debug.apk**"
+            echo "- Checksums (SHA-256): SHA256SUMS"
             echo
             echo "Changes:"
             git log --pretty='- %s' ${PREV:+$PREV..}"$TAG" | head -60
