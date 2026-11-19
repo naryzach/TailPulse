@@ -36,6 +36,7 @@ data class ServerNode(
     val pveNodeName: String = "pve",
     val tokenUser: String = "root@pam!tailpulse",
     val tokenSecret: String = "",
+    val pvePassword: String = "", // Optional PAM/PVE password for native WebSocket shell (termproxy)
     // SSH credentials (for Proxmox, Mac, Linux)
     val sshUser: String = "root",
     val sshPort: Int = 22,

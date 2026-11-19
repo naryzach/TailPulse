@@ -108,6 +108,8 @@ fun AddEditServerDialog(
     var pveNodeName by remember { mutableStateOf(initialServer?.pveNodeName ?: "pve") }
     var tokenUser by remember { mutableStateOf(initialServer?.tokenUser ?: "root@pam!tailpulse") }
     var tokenSecret by remember { mutableStateOf(initialServer?.tokenSecret ?: "") }
+    var pvePassword by remember { mutableStateOf(initialServer?.pvePassword ?: "") }
+    var showPvePassword by remember { mutableStateOf(false) }
 
     // SSH fields
     var sshUser by remember {
@@ -465,6 +467,33 @@ fun AddEditServerDialog(
                                 )
                             )
 
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            OutlinedTextField(
+                                value = pvePassword,
+                                onValueChange = { pvePassword = it },
+                                label = { Text("PAM Password (Optional, for Shell)") },
+                                placeholder = { Text("Only needed for interactive Shell") },
+                                singleLine = true,
+                                visualTransformation = if (showPvePassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showPvePassword = !showPvePassword }) {
+                                        Icon(
+                                            imageVector = if (showPvePassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                            contentDescription = null,
+                                            tint = TextSecondary
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = AccentOrange,
+                                    unfocusedBorderColor = BorderDark,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary
+                                )
+                            )
+
                             Spacer(modifier = Modifier.height(12.dp))
 
                             Card(
@@ -665,6 +694,7 @@ fun AddEditServerDialog(
                                     pveNodeName = pveNodeName.trim().ifBlank { "pve" },
                                     tokenUser = sanitizedUser,
                                     tokenSecret = sanitizedSecret,
+                                    pvePassword = pvePassword,
                                     sshUser = sshUser.trim().ifBlank { "root" },
                                     sshPort = sshPortText.toIntOrNull() ?: 22,
                                     sshPrivateKey = sshPrivateKey.trim(),

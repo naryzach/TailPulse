@@ -38,7 +38,29 @@ object NetworkClientFactory {
             .build()
     }
 
+    val permissiveWebSocketClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .sslSocketFactory(unsafeSslContext.socketFactory, unsafeTrustManager)
+            .hostnameVerifier { _, _ -> true }
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
+    val standardWebSocketClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
     fun getClient(allowSelfSigned: Boolean): OkHttpClient {
         return if (allowSelfSigned) permissiveClient else standardClient
+    }
+
+    fun getWebSocketClient(allowSelfSigned: Boolean): OkHttpClient {
+        return if (allowSelfSigned) permissiveWebSocketClient else standardWebSocketClient
     }
 }

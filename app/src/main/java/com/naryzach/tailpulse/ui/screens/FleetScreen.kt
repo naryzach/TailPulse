@@ -61,6 +61,9 @@ import com.naryzach.tailpulse.data.ServerHealthSnapshot
 import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerType
 import com.naryzach.tailpulse.data.TailscaleDevice
+import com.naryzach.tailpulse.data.formatByteSize
+import com.naryzach.tailpulse.data.formatStorageUsagePair
+import com.naryzach.tailpulse.data.formatUptimeShort
 import com.naryzach.tailpulse.ui.components.MetricBar
 import com.naryzach.tailpulse.ui.components.StatusBadge
 import com.naryzach.tailpulse.ui.theme.AccentOrange
@@ -569,9 +572,35 @@ fun ServerCard(
                     percent = snapshot.cpuPercent,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
+
+                val ramDetail = if (snapshot.ramTotalBytes > 0L) {
+                    formatStorageUsagePair(snapshot.ramUsedBytes, snapshot.ramTotalBytes)
+                } else ""
                 MetricBar(
                     title = "RAM Usage",
                     percent = snapshot.ramPercent,
+                    detailText = ramDetail,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+
+                // Main Storage Drive Metric Bar (name, % used, space used / total, free space)
+                val storageTitle = if (snapshot.primaryStorageName.isNotBlank()) {
+                    "Storage • ${snapshot.primaryStorageName}"
+                } else {
+                    "Main Storage"
+                }
+                val storageUsageDetail = if (snapshot.primaryStorageTotalBytes > 0L) {
+                    "${formatStorageUsagePair(snapshot.primaryStorageUsedBytes, snapshot.primaryStorageTotalBytes)} used"
+                } else ""
+                val storageFreeSubtitle = if (snapshot.primaryStorageTotalBytes > 0L) {
+                    "${formatByteSize(snapshot.primaryStorageFreeBytes)} free"
+                } else ""
+
+                MetricBar(
+                    title = storageTitle,
+                    percent = snapshot.diskPercent,
+                    subtitle = storageFreeSubtitle,
+                    detailText = storageUsageDetail,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
 
@@ -584,8 +613,17 @@ fun ServerCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (server.type == ServerType.PROXMOX) {
+                        val pveStatus = snapshot.rawPveStatus
+                        val leftLabel = when {
+                            pveStatus != null && pveStatus.uptime > 0L -> "Up ${formatUptimeShort(pveStatus.uptime)}"
+                            pveStatus != null && pveStatus.rootfs.total > 0L -> {
+                                val rootPct = pveStatus.rootfs.used.toFloat() / pveStatus.rootfs.total.toFloat() * 100f
+                                "RootFS: ${String.format("%.1f%%", rootPct)}"
+                            }
+                            else -> "Proxmox VE"
+                        }
                         Text(
-                            text = "RootFS: ${String.format("%.1f%%", snapshot.diskPercent)}",
+                            text = leftLabel,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             color = TextSecondary
@@ -598,9 +636,15 @@ fun ServerCard(
                             color = PrimaryBlue
                         )
                     } else {
+                        val uptimeSec = snapshot.rawPulseMetrics?.uptimeSeconds ?: 0L
+                        val leftText = if (uptimeSec > 0L) {
+                            "Up ${formatUptimeShort(uptimeSec)}"
+                        } else {
+                            "Disk: ${String.format("%.1f%%", snapshot.diskPercent)}"
+                        }
                         val tempText = snapshot.avgTempCelsius?.let { String.format("%.1f°C", it) } ?: "Nominal"
                         Text(
-                            text = "Disk: ${String.format("%.1f%%", snapshot.diskPercent)}",
+                            text = leftText,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             color = TextSecondary

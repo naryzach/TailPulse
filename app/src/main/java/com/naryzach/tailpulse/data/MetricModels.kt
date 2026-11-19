@@ -60,13 +60,69 @@ data class ServerHealthSnapshot(
     val lastUpdated: Long = System.currentTimeMillis(),
     val cpuPercent: Float = 0f,
     val ramPercent: Float = 0f,
+    val ramUsedBytes: Long = 0,
+    val ramTotalBytes: Long = 0,
     val diskPercent: Float = 0f,
+    val primaryStorageName: String = "",
+    val primaryStorageUsedBytes: Long = 0,
+    val primaryStorageTotalBytes: Long = 0,
+    val primaryStorageFreeBytes: Long = 0,
     val avgTempCelsius: Float? = null,
     val guestCountRunning: Int = 0,
     val guestCountTotal: Int = 0,
     val errorMessage: String? = null,
     val rawPulseMetrics: PulseMetrics? = null,
     val rawPveStatus: PveNodeStatus? = null,
+    val resolvedPveNodeName: String = "",
     val pveGuests: List<PveGuestItem> = emptyList(),
-    val pveStorage: List<PveStorageItem> = emptyList()
+    val pveStorage: List<PveStorageItem> = emptyList(),
+    val pveGuestNetworkInfo: Map<String, PveGuestNetworkInfo> = emptyMap(),
+    val pveNodeNetwork: List<PveNetworkInterface> = emptyList(),
+    val pveDisks: List<PveDiskItem> = emptyList(),
+    val pveServices: List<PveServiceItem> = emptyList(),
+    val pveTasks: List<PveTaskItem> = emptyList(),
+    val pveClusterStatus: List<PveClusterStatusItem> = emptyList(),
+    val pveAptUpdates: List<PveAptUpdateItem> = emptyList()
 )
+
+fun formatByteSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    val tb = gb / 1024.0
+    return when {
+        tb >= 1.0 -> String.format("%.2f TB", tb)
+        gb >= 1.0 -> String.format("%.1f GB", gb)
+        mb >= 1.0 -> String.format("%.1f MB", mb)
+        kb >= 1.0 -> String.format("%.0f KB", kb)
+        else -> "$bytes B"
+    }
+}
+
+fun formatStorageUsagePair(usedBytes: Long, totalBytes: Long): String {
+    if (totalBytes <= 0L) return ""
+    val totalGb = totalBytes / (1024.0 * 1024.0 * 1024.0)
+    val usedGb = usedBytes / (1024.0 * 1024.0 * 1024.0)
+    return when {
+        totalGb >= 1000.0 -> String.format("%.2f / %.2f TB", usedGb / 1024.0, totalGb / 1024.0)
+        totalGb >= 1.0 -> String.format("%.1f / %.1f GB", usedGb, totalGb)
+        else -> String.format(
+            "%.0f / %.0f MB",
+            usedBytes / (1024.0 * 1024.0),
+            totalBytes / (1024.0 * 1024.0)
+        )
+    }
+}
+
+fun formatUptimeShort(seconds: Long): String {
+    if (seconds <= 0L) return "0m"
+    val days = seconds / 86400
+    val hours = (seconds % 86400) / 3600
+    val mins = (seconds % 3600) / 60
+    return when {
+        days > 0 -> "${days}d ${hours}h"
+        hours > 0 -> "${hours}h ${mins}m"
+        else -> "${mins}m"
+    }
+}

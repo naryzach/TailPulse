@@ -1,6 +1,7 @@
 package com.naryzach.tailpulse
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -13,13 +14,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.naryzach.tailpulse.data.ConnectionMode
+import com.naryzach.tailpulse.data.PveShellTarget
 import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerType
 import com.naryzach.tailpulse.ui.screens.AddEditServerDialog
 import com.naryzach.tailpulse.ui.screens.FleetScreen
 import com.naryzach.tailpulse.ui.screens.HostDetailScreen
 import com.naryzach.tailpulse.ui.screens.ProxmoxCockpitScreen
+import com.naryzach.tailpulse.ui.screens.ProxmoxShellScreen
 import com.naryzach.tailpulse.ui.screens.SetupGuideScreen
 import com.naryzach.tailpulse.ui.screens.TailscaleDiscoveryDialog
 import com.naryzach.tailpulse.ui.theme.TailPulseTheme
@@ -29,6 +33,7 @@ import java.util.UUID
 enum class Screen {
     FLEET,
     PROXMOX_COCKPIT,
+    PROXMOX_SHELL,
     HOST_DETAIL,
     GUIDE
 }
@@ -63,16 +68,23 @@ fun MainContent(viewModel: FleetViewModel) {
     val tailscaleApiKey by viewModel.tailscaleApiKey.collectAsState()
     val tailscaleTailnet by viewModel.tailscaleTailnet.collectAsState()
 
+    val context = LocalContext.current
     var currentScreen by rememberSaveable { mutableStateOf(Screen.FLEET) }
     var showAddServerDialog by rememberSaveable { mutableStateOf(false) }
     var showDiscoveryDialog by rememberSaveable { mutableStateOf(false) }
     var editingServer by remember { mutableStateOf<ServerNode?>(null) }
+    var activeShellTarget by remember { mutableStateOf<PveShellTarget?>(null) }
 
     val selectedServer = servers.find { it.id == selectedServerId }
 
     BackHandler(enabled = currentScreen != Screen.FLEET) {
-        currentScreen = Screen.FLEET
-        viewModel.selectServer(null)
+        if (currentScreen == Screen.PROXMOX_SHELL) {
+            currentScreen = Screen.PROXMOX_COCKPIT
+            activeShellTarget = null
+        } else {
+            currentScreen = Screen.FLEET
+            viewModel.selectServer(null)
+        }
     }
 
     when (currentScreen) {
@@ -139,10 +151,51 @@ fun MainContent(viewModel: FleetViewModel) {
                     },
                     onGuestAction = { vmid, isLxc, action ->
                         viewModel.triggerGuestAction(selectedServer, vmid, isLxc, action)
+                    },
+                    onNodePowerAction = { command ->
+                        viewModel.triggerNodePowerAction(selectedServer, command) { result ->
+                            val msg = if (result.isSuccess) {
+                                "Sent '$command' to ${selectedServer.name}"
+                            } else {
+                                result.exceptionOrNull()?.localizedMessage ?: "Failed to $command node"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    onOpenShell = { target ->
+                        activeShellTarget = target
+                        currentScreen = Screen.PROXMOX_SHELL
                     }
                 )
             } else {
                 currentScreen = Screen.FLEET
+            }
+        }
+
+        Screen.PROXMOX_SHELL -> {
+            val target = activeShellTarget
+            if (selectedServer != null && target != null) {
+                ProxmoxShellScreen(
+                    server = selectedServer,
+                    target = target,
+                    proxmoxService = viewModel.proxmoxService,
+                    cachedTicket = viewModel.getCachedPveTicket(selectedServer.id),
+                    onTicketAcquired = { ticket ->
+                        viewModel.cachePveTicket(selectedServer.id, ticket)
+                    },
+                    onClearCachedTicket = {
+                        viewModel.clearCachedPveTicket(selectedServer.id)
+                    },
+                    onSavePassword = { newPassword ->
+                        viewModel.saveServer(selectedServer.copy(pvePassword = newPassword))
+                    },
+                    onBack = {
+                        currentScreen = Screen.PROXMOX_COCKPIT
+                        activeShellTarget = null
+                    }
+                )
+            } else {
+                currentScreen = Screen.PROXMOX_COCKPIT
             }
         }
 
