@@ -1,516 +1,561 @@
 #!/usr/bin/env python3
 """
-PulseAgent - Ultra-lightweight system metrics micro-daemon for TailPulse.
-Zero external dependencies: runs on pure Python 3.8+ standard library.
-(Optionally uses psutil if installed).
+PulseAgent - tells the TailPulse app how this computer is doing.
+
+One file, nothing to install: Python 3.8+ and its standard library are enough. If psutil is installed it is used, which
+adds single CPU cores on a Mac and more temperature sensors.
+
+Numbers that cannot be measured are left out. Nothing is estimated.
+
+Settings (environment variables):
+  PULSE_PORT  port to answer on (9190)
+  PULSE_BIND  address to answer on (0.0.0.0 = every network). Set it to this computer's Tailscale address to answer
+              on the tailnet only.
+
+`python3 pulse_agent.py --once` prints one measurement and ends.
 """
 
+import functools
+import glob
 import http.server
 import json
 import os
 import platform
 import re
+import socket
 import socketserver
 import subprocess
 import sys
+import threading
 import time
+from urllib.parse import urlsplit
 
-PORT = int(os.environ.get("PULSE_PORT", "9190"))
-
-# Check if psutil is available
-HAVE_PSUTIL = False
 try:
     import psutil
-    HAVE_PSUTIL = True
 except ImportError:
-    pass
+    psutil = None
+
+SYSTEM = platform.system()
 
 
-def get_uptime() -> int:
+# --- Helpers ---------------------------------------------------------------------------------------------------------
+
+def attempt(default, function, *args):
+    """What the function returns, or the default if this computer cannot tell."""
     try:
-        if platform.system() == "Darwin":
-            out = subprocess.check_output(["sysctl", "-n", "kern.boottime"], text=True)
-            match = re.search(r"sec = (\d+)", out)
-            if match:
-                return int(time.time()) - int(match.group(1))
-        elif platform.system() == "Linux":
-            with open("/proc/uptime", "r") as f:
-                return int(float(f.readline().split()[0]))
-        elif platform.system() == "Windows":
-            import ctypes
-            return int(ctypes.windll.kernel32.GetTickCount64() // 1000)
+        return function(*args)
     except Exception:
-        pass
-    return int(time.time() - psutil.boot_time()) if HAVE_PSUTIL else 0
+        return default
 
 
-def get_mac_metrics() -> dict:
-    # CPU Model & Cores
-    try:
-        cpu_model = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
-    except Exception:
-        cpu_model = "Apple Silicon"
+def keep(seconds):
+    """Keeps the answer of a function without arguments for a while. For things that hardly change."""
+    def wrap(function):
+        saved = {}
 
-    try:
-        logical_cores = int(subprocess.check_output(["sysctl", "-n", "hw.ncpu"], text=True).strip())
-    except Exception:
-        logical_cores = os.cpu_count() or 4
+        @functools.wraps(function)
+        def wrapper():
+            now = time.monotonic()
+            if "at" not in saved or now - saved["at"] >= seconds:
+                saved["value"] = function()
+                saved["at"] = now
+            return saved["value"]
+        return wrapper
+    return wrap
 
-    try:
-        phys_cores = int(subprocess.check_output(["sysctl", "-n", "hw.physicalcpu"], text=True).strip())
-    except Exception:
-        phys_cores = logical_cores
 
-    # Memory (vm_stat + hw.memsize)
-    try:
-        total_ram = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True).strip())
-    except Exception:
-        total_ram = 16 * 1024 * 1024 * 1024
+def run_tool(*command) -> str:
+    return subprocess.run(
+        command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+        timeout=5, check=True, universal_newlines=True, env={**os.environ, "LC_ALL": "C"},
+    ).stdout
 
-    wired_ram = 0
-    compressed_ram = 0
-    active_ram = 0
-    inactive_ram = 0
-    free_ram = 0
-    used_ram = 0
 
-    try:
-        vm_out = subprocess.check_output(["vm_stat"], text=True)
-        # page size: typically 16384 bytes on Apple Silicon, 4096 on Intel
-        page_size_match = re.search(r"page size of (\d+) bytes", vm_out)
-        page_size = int(page_size_match.group(1)) if page_size_match else 16384
+def read_file(path: str) -> str:
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return f.read()
 
-        for line in vm_out.splitlines():
-            if "Pages wired down:" in line:
-                wired_ram = int(re.sub(r"[^\d]", "", line)) * page_size
-            elif "Pages occupied by compressor:" in line:
-                compressed_ram = int(re.sub(r"[^\d]", "", line)) * page_size
-            elif "Pages active:" in line:
-                active_ram = int(re.sub(r"[^\d]", "", line)) * page_size
-            elif "Pages inactive:" in line:
-                inactive_ram = int(re.sub(r"[^\d]", "", line)) * page_size
-            elif "Pages free:" in line:
-                free_ram = int(re.sub(r"[^\d]", "", line)) * page_size
 
-        used_ram = wired_ram + active_ram + compressed_ram
-    except Exception:
-        used_ram = total_ram // 2
-        free_ram = total_ram - used_ram
+def percent(part: float, whole: float) -> float:
+    return round(min(100.0, max(0.0, part / whole * 100.0)), 1) if whole > 0 else 0.0
 
-    # CPU Usage & Load Average
-    load_avg = [0.0, 0.0, 0.0]
-    cpu_usage_pct = 0.0
-    try:
-        load_avg = list(os.getloadavg())
-    except Exception:
-        pass
 
-    try:
-        top_out = subprocess.check_output(["top", "-l", "1", "-n", "0"], text=True)
-        # Extract CPU usage: "CPU usage: 2.17% user, 10.0% sys, 87.82% idle"
-        cpu_match = re.search(r"CPU usage:\s*([\d\.]+)%\s*user,\s*([\d\.]+)%\s*sys,\s*([\d\.]+)%\s*idle", top_out)
-        if cpu_match:
-            user = float(cpu_match.group(1))
-            sys_cpu = float(cpu_match.group(2))
-            cpu_usage_pct = round(user + sys_cpu, 1)
-    except Exception:
-        cpu_usage_pct = round((load_avg[0] / max(1, logical_cores)) * 100.0, 1)
+# --- CPU -------------------------------------------------------------------------------------------------------------
 
-    # Core usages approximation based on load
-    core_usages = []
-    for i in range(logical_cores):
-        # Slightly jitter around average to represent multi-core spread
-        jitter = ((i % 3) - 1) * 2.5
-        val = max(0.0, min(100.0, cpu_usage_pct + jitter))
-        core_usages.append(round(val, 1))
+def parse_proc_stat(text: str) -> list:
+    """(busy, total) ticks of every core."""
+    cores = []
+    for line in text.splitlines():
+        parts = line.split()
+        if parts and re.fullmatch(r"cpu\d+", parts[0]):
+            ticks = [int(p) for p in parts[1:9]]  # the two after that are already part of the first two
+            idle = ticks[3] + (ticks[4] if len(ticks) > 4 else 0)
+            cores.append((sum(ticks) - idle, sum(ticks)))
+    return cores
 
-    # Temperatures
-    temperatures = []
-    # Try reading thermal levels or powermetrics if accessible
-    try:
-        # Check thermal state via pmset
-        pm_out = subprocess.check_output(["pmset", "-g", "therm"], text=True)
-        state_label = "Nominal"
-        if "warning" in pm_out.lower():
-            state_label = "Warning"
-        temperatures.append({"label": f"Apple Silicon Thermal ({state_label})", "tempCelsius": 42.0, "criticalCelsius": 100.0})
-    except Exception:
-        temperatures.append({"label": "Apple SoC", "tempCelsius": 40.0, "criticalCelsius": 100.0})
 
-    # Partitions
-    partitions = []
-    try:
-        df_out = subprocess.check_output(["df", "-k"], text=True)
-        for line in df_out.splitlines()[1:]:
-            parts = line.split()
-            if len(parts) >= 6:
-                mountpoint = parts[-1]
-                if mountpoint in ["/", "/System/Volumes/Data"]:
-                    total_bytes = int(parts[1]) * 1024
-                    used_bytes = int(parts[2]) * 1024
-                    free_bytes = int(parts[3]) * 1024
-                    # Find percentage (part ending with %)
-                    pct_val = 0.0
-                    for p in parts:
-                        if p.endswith("%"):
-                            try:
-                                pct_val = float(p.rstrip("%"))
-                                break
-                            except Exception:
-                                pass
-                    partitions.append({
-                        "mountpoint": mountpoint,
-                        "device": parts[0],
-                        "fstype": "apfs",
-                        "totalBytes": total_bytes,
-                        "usedBytes": used_bytes,
-                        "freeBytes": free_bytes,
-                        "percent": pct_val
-                    })
-    except Exception:
-        pass
+def windows_core_ticks() -> list:
+    """(busy, total) ticks of every core, from the same call that the Task Manager uses."""
+    import ctypes
 
-    partitions.sort(key=lambda p: (-p.get("totalBytes", 0), p.get("mountpoint", "")))
+    class Times(ctypes.Structure):
+        _fields_ = [
+            ("idle", ctypes.c_longlong), ("kernel", ctypes.c_longlong), ("user", ctypes.c_longlong),
+            ("dpc", ctypes.c_longlong), ("interrupt", ctypes.c_longlong), ("interrupts", ctypes.c_ulong),
+        ]
 
+    table = (Times * 1024)()
+    size = ctypes.c_ulong()
+    status = ctypes.windll.ntdll.NtQuerySystemInformation(8, table, ctypes.sizeof(table), ctypes.byref(size))
+    if status != 0:
+        raise OSError(f"NtQuerySystemInformation: {status:#x}")
+    # The kernel time includes the idle time.
+    return [(t.kernel + t.user - t.idle, t.kernel + t.user) for t in table[:size.value // ctypes.sizeof(Times)]]
+
+
+def core_ticks() -> list:
+    if SYSTEM == "Linux":
+        return parse_proc_stat(read_file("/proc/stat"))
+    if SYSTEM == "Windows":
+        return windows_core_ticks()
+    if psutil:
+        result = []
+        for t in psutil.cpu_times(percpu=True):
+            total = sum(t)
+            result.append((total - t.idle, total))
+        return result
+    raise NotImplementedError
+
+
+def parse_top(text: str) -> float:
+    """The CPU use from the last sample of the Mac's `top`. Its first sample covers the time since the Mac started."""
+    samples = re.findall(r"CPU usage:.*?([\d.]+)%\s*idle", text)
+    return round(100.0 - float(samples[-1]), 1)
+
+
+class CpuMeter:
+    """CPU use since the last time it was asked."""
+
+    def __init__(self, ticks=core_ticks, clock=time.monotonic, sleep=time.sleep):
+        self._ticks, self._clock, self._sleep = ticks, clock, sleep
+        self._last = None
+        self._last_at = 0.0
+
+    def read(self) -> tuple:
+        """(whole computer, [every core]) in percent."""
+        if self._last is None or self._clock() - self._last_at > 10:
+            self._last = self._ticks()
+            self._sleep(0.3)
+        now = self._ticks()
+        before, self._last, self._last_at = self._last, now, self._clock()
+        if len(before) != len(now):  # a core was switched on or off
+            before = [(0, 0)] * len(now)
+        busy = [b - a for (a, _), (b, _) in zip(before, now)]
+        total = [b - a for (_, a), (_, b) in zip(before, now)]
+        return percent(sum(busy), sum(total)), [percent(b, t) for b, t in zip(busy, total)]
+
+
+cpu_meter = CpuMeter()
+
+
+def cpu_usage() -> tuple:
+    if SYSTEM == "Darwin" and not psutil:
+        return parse_top(run_tool("top", "-l", "2", "-n", "0", "-s", "1")), []
+    return cpu_meter.read()
+
+
+def parse_cpuinfo(text: str) -> tuple:
+    """(model, physical cores or 0 if unknown)"""
+    fields = [tuple(part.strip() for part in line.split(":", 1)) for line in text.splitlines() if ":" in line]
+    names = dict(reversed(fields))  # the first one wins
+    cores, package = set(), None
+    for key, value in fields:
+        if key == "physical id":
+            package = value
+        elif key == "core id":
+            cores.add((package, value))
+    return names.get("model name") or names.get("Model") or names.get("Hardware") or "", len(cores)
+
+
+@keep(3600)
+def cpu_info() -> tuple:
+    if SYSTEM == "Darwin":
+        return run_tool("sysctl", "-n", "machdep.cpu.brand_string").strip(), int(run_tool("sysctl", "-n", "hw.physicalcpu"))
+    if SYSTEM == "Windows":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+            return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip(), 0
+    return parse_cpuinfo(read_file("/proc/cpuinfo"))
+
+
+# --- Memory ----------------------------------------------------------------------------------------------------------
+
+def memory(total=0, available=0, cached=0, wired=0, compressed=0, swap_total=0, swap_used=0) -> dict:
     return {
-        "hostname": platform.node(),
-        "os": "macOS",
-        "osVersion": platform.mac_ver()[0] or platform.release(),
-        "kernel": platform.version().split(";")[0],
-        "uptimeSeconds": get_uptime(),
-        "cpuModel": cpu_model,
-        "cpuPhysicalCores": phys_cores,
-        "cpuLogicalCores": logical_cores,
-        "cpuUsagePercent": cpu_usage_pct,
-        "coreUsages": core_usages,
-        "loadAverage": [round(x, 2) for x in load_avg],
-        "ramTotalBytes": total_ram,
-        "ramUsedBytes": used_ram,
-        "ramFreeBytes": free_ram,
-        "ramWiredBytes": wired_ram,
-        "ramCompressedBytes": compressed_ram,
-        "swapTotalBytes": 0,
-        "swapUsedBytes": 0,
-        "temperatures": temperatures,
-        "partitions": partitions
+        "ramTotalBytes": total, "ramUsedBytes": max(0, total - available), "ramFreeBytes": available,
+        "ramCachedBytes": cached, "ramWiredBytes": wired, "ramCompressedBytes": compressed,
+        "swapTotalBytes": swap_total, "swapUsedBytes": swap_used,
     }
 
 
-def get_linux_metrics() -> dict:
-    cpu_model = "Linux CPU"
-    logical_cores = os.cpu_count() or 1
-    phys_cores = logical_cores
+def parse_meminfo(text: str) -> dict:
+    kb = {m.group(1): int(m.group(2)) * 1024 for m in re.finditer(r"^(\w+):\s+(\d+) kB", text, re.M)}
+    return memory(
+        total=kb["MemTotal"], available=kb.get("MemAvailable", kb.get("MemFree", 0)), cached=kb.get("Cached", 0),
+        swap_total=kb.get("SwapTotal", 0), swap_used=kb.get("SwapTotal", 0) - kb.get("SwapFree", 0),
+    )
 
-    try:
-        with open("/proc/cpuinfo", "r") as f:
-            for line in f:
-                if "model name" in line:
-                    cpu_model = line.split(":")[1].strip()
-                    break
-    except Exception:
-        pass
 
-    # Memory
-    total_ram = 0
-    free_ram = 0
-    avail_ram = 0
-    try:
-        with open("/proc/meminfo", "r") as f:
-            for line in f:
-                if line.startswith("MemTotal:"):
-                    total_ram = int(line.split()[1]) * 1024
-                elif line.startswith("MemFree:"):
-                    free_ram = int(line.split()[1]) * 1024
-                elif line.startswith("MemAvailable:"):
-                    avail_ram = int(line.split()[1]) * 1024
-    except Exception:
-        pass
+def parse_vm_stat(text: str, total: int, swap: str = "") -> dict:
+    page = int(re.search(r"page size of (\d+) bytes", text).group(1))
+    pages = {m.group(1): int(m.group(2)) * page for m in re.finditer(r'^"?([^":]+)"?:\s+(\d+)\.?$', text, re.M)}
+    wired, compressed = pages["Pages wired down"], pages.get("Pages occupied by compressor", 0)
+    used = wired + compressed + pages["Pages active"]
+    unit = {"K": 1024, "M": 1024 ** 2, "G": 1024 ** 3}
+    swap_bytes = {m.group(1): int(float(m.group(2)) * unit[m.group(3)]) for m in re.finditer(r"(\w+) = ([\d.]+)([KMG])", swap)}
+    return memory(
+        total=total, available=max(0, total - used), wired=wired, compressed=compressed,
+        swap_total=swap_bytes.get("total", 0), swap_used=swap_bytes.get("used", 0),
+    )
 
-    used_ram = total_ram - (avail_ram if avail_ram > 0 else free_ram)
 
-    # Load avg
-    load_avg = [0.0, 0.0, 0.0]
-    try:
-        load_avg = list(os.getloadavg())
-    except Exception:
-        pass
-    cpu_pct = round((load_avg[0] / max(1, logical_cores)) * 100.0, 1)
+def windows_memory() -> dict:
+    import ctypes
 
-    # Core usages approximation
-    core_usages = [min(100.0, max(0.0, cpu_pct)) for _ in range(logical_cores)]
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            (name, ctypes.c_ulonglong) for name in
+            ("total", "available", "total_page", "available_page", "total_virtual", "available_virtual", "extended")
+        ]
 
-    # Temperatures
-    temperatures = []
-    try:
-        for root, dirs, files in os.walk("/sys/class/thermal/"):
-            for d in dirs:
-                if d.startswith("thermal_zone"):
-                    temp_path = os.path.join(root, d, "temp")
-                    type_path = os.path.join(root, d, "type")
-                    if os.path.exists(temp_path):
-                        with open(temp_path, "r") as f:
-                            c = float(f.read().strip()) / 1000.0
-                        label = d
-                        if os.path.exists(type_path):
-                            with open(type_path, "r") as f:
-                                label = f.read().strip()
-                        temperatures.append({"label": label, "tempCelsius": round(c, 1), "criticalCelsius": 100.0})
-    except Exception:
-        pass
+    status = Status()
+    status.length = ctypes.sizeof(Status)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        raise ctypes.WinError()
+    return memory(total=status.total, available=status.available)
 
-    # Partitions
-    partitions = []
-    try:
-        df_out = subprocess.check_output(["df", "-k", "/"], text=True)
-        for line in df_out.splitlines()[1:]:
-            parts = line.split()
-            if len(parts) >= 6:
-                partitions.append({
-                    "mountpoint": parts[5],
-                    "device": parts[0],
-                    "fstype": "ext4",
-                    "totalBytes": int(parts[1]) * 1024,
-                    "usedBytes": int(parts[2]) * 1024,
-                    "freeBytes": int(parts[3]) * 1024,
-                    "percent": float(parts[4].replace("%", ""))
-                })
-    except Exception:
-        pass
 
-    partitions.sort(key=lambda p: (-p.get("totalBytes", 0), p.get("mountpoint", "")))
+def read_memory() -> dict:
+    if SYSTEM == "Darwin":
+        total = int(run_tool("sysctl", "-n", "hw.memsize"))
+        return parse_vm_stat(run_tool("vm_stat"), total, attempt("", run_tool, "sysctl", "-n", "vm.swapusage"))
+    if SYSTEM == "Windows":
+        return windows_memory()
+    return parse_meminfo(read_file("/proc/meminfo"))
 
+
+# --- Disks -----------------------------------------------------------------------------------------------------------
+
+def disk(mountpoint: str, device: str, fstype: str, total: int, used: int, free: int) -> dict:
     return {
-        "hostname": platform.node(),
-        "os": "Linux",
-        "osVersion": platform.release(),
-        "kernel": platform.version(),
-        "uptimeSeconds": get_uptime(),
-        "cpuModel": cpu_model,
-        "cpuPhysicalCores": phys_cores,
-        "cpuLogicalCores": logical_cores,
-        "cpuUsagePercent": min(100.0, cpu_pct),
-        "coreUsages": core_usages,
-        "loadAverage": [round(x, 2) for x in load_avg],
-        "ramTotalBytes": total_ram,
-        "ramUsedBytes": used_ram,
-        "ramFreeBytes": free_ram,
-        "ramWiredBytes": 0,
-        "ramCompressedBytes": 0,
-        "swapTotalBytes": 0,
-        "swapUsedBytes": 0,
-        "temperatures": temperatures,
-        "partitions": partitions
+        "mountpoint": mountpoint, "device": device, "fstype": fstype,
+        "totalBytes": total, "usedBytes": used, "freeBytes": free,
+        # Like df: space that is kept back for the system does not count as free.
+        "percent": percent(used, used + free),
     }
 
 
-def get_windows_metrics() -> dict:
-    cpu_model = platform.processor() or "Windows Host Processor"
-    logical_cores = os.cpu_count() or 4
-    phys_cores = logical_cores
+def parse_mounts(text: str) -> list:
+    """(mountpoint, device, type) of the real disks. A disk that is mounted several times is listed once."""
+    found = {}
+    for line in text.splitlines():
+        device, mountpoint, fstype = line.split()[:3]
+        mountpoint = re.sub(r"\\(\d{3})", lambda m: chr(int(m.group(1), 8)), mountpoint)
+        if fstype == "zfs":
+            key = device.split("/")[0]  # all parts of a pool share its space
+        elif device.startswith("/dev/") and not device.startswith("/dev/loop") and fstype != "squashfs":
+            key = device
+        elif mountpoint == "/":
+            key = device  # a container
+        else:
+            continue
+        if key not in found or len(mountpoint) < len(found[key][0]):
+            found[key] = (mountpoint, device, fstype)
+    return list(found.values())
 
-    # Memory via ctypes (built into Python standard library, zero dependencies)
-    total_ram = 0
-    used_ram = 0
-    free_ram = 0
-    try:
+
+def linux_disks() -> list:
+    result = []
+    for mountpoint, device, fstype in parse_mounts(read_file("/proc/mounts")):
+        s = attempt(None, os.statvfs, mountpoint)
+        if s and s.f_blocks:
+            result.append(disk(
+                mountpoint, device, fstype,
+                s.f_blocks * s.f_frsize, (s.f_blocks - s.f_bfree) * s.f_frsize, s.f_bavail * s.f_frsize,
+            ))
+    return result
+
+
+def parse_df(text: str) -> list:
+    """The Mac's own volumes and plugged in disks, from `df -kP`."""
+    result = []
+    for line in text.splitlines()[1:]:
+        parts = line.split(None, 5)
+        if len(parts) == 6 and parts[0].startswith("/dev/"):
+            mountpoint = parts[5]
+            if mountpoint in ("/", "/System/Volumes/Data") or mountpoint.startswith("/Volumes/"):
+                total, used, free = (int(p) * 1024 for p in parts[1:4])
+                fstype = "" if mountpoint.startswith("/Volumes/") else "apfs"
+                result.append(disk(mountpoint, parts[0], fstype, total, used, free))
+    return result
+
+
+def windows_disks() -> list:
+    import ctypes
+    import shutil
+    kernel = ctypes.windll.kernel32
+    result = []
+    for i in range(26):
+        root = f"{chr(65 + i)}:\\"
+        if not kernel.GetLogicalDrives() >> i & 1 or kernel.GetDriveTypeW(root) != 3:  # only disks that are built in
+            continue
+        usage = attempt(None, shutil.disk_usage, root)
+        if usage and usage.total:
+            name = ctypes.create_unicode_buffer(64)
+            kernel.GetVolumeInformationW(root, None, 0, None, None, None, name, len(name))
+            result.append(disk(root[:2], root[:2], name.value, usage.total, usage.used, usage.free))
+    return result
+
+
+@keep(15)
+def read_disks() -> list:
+    if SYSTEM == "Darwin":
+        found = parse_df(run_tool("df", "-kP"))
+    elif SYSTEM == "Windows":
+        found = windows_disks()
+    else:
+        found = linux_disks()
+    return sorted(found, key=lambda d: (-d["totalBytes"], d["mountpoint"]))
+
+
+# --- Temperatures ----------------------------------------------------------------------------------------------------
+
+def sensor(label: str, celsius: float, critical=None):
+    """A reading, or nothing if the sensor is not connected or not a temperature."""
+    if not -30 < celsius < 150 or celsius == 0:
+        return None
+    return {
+        "label": label, "tempCelsius": round(celsius, 1),
+        "criticalCelsius": critical if critical and critical > 0 else 100.0,
+    }
+
+
+def linux_sensors(root: str = "/sys/class") -> list:
+    def zone(path):
+        return sensor(read_file(f"{path}/type").strip(), int(read_file(f"{path}/temp")) / 1000.0)
+
+    def chip(path):
+        name = read_file(os.path.join(os.path.dirname(path), "name")).strip()
+        label = attempt("", read_file, path.replace("_input", "_label")).strip()
+        critical = attempt(None, lambda: int(read_file(path.replace("_input", "_crit"))) / 1000.0)
+        return sensor(f"{name} {label}".strip(), int(read_file(path)) / 1000.0, critical)
+
+    # One sensor that cannot be read does not hide the others.
+    found = [attempt(None, zone, p) for p in sorted(glob.glob(f"{root}/thermal/thermal_zone*"))]
+    if not any(found):
+        found = [attempt(None, chip, p) for p in sorted(glob.glob(f"{root}/hwmon/hwmon*/temp*_input"))]
+    return [s for s in found if s]
+
+
+def psutil_sensors() -> list:
+    if not hasattr(psutil, "sensors_temperatures"):
+        return []
+    found = [
+        sensor(f"{chip} {entry.label or ''}".strip(), entry.current, entry.critical)
+        for chip, entries in psutil.sensors_temperatures().items() for entry in entries
+    ]
+    return [s for s in found if s]
+
+
+@keep(3)
+def read_temperatures() -> list:
+    return (attempt([], psutil_sensors) if psutil else []) or (linux_sensors() if SYSTEM == "Linux" else [])
+
+
+def parse_pmset(text: str) -> str:
+    """Whether the Mac is slowing down because it is hot: "normal" or "limited". It does not tell its temperature."""
+    limits = [int(n) for n in re.findall(r"CPU_Speed_Limit\s*=\s*(\d+)", text)]
+    warnings = [int(n) for n in re.findall(r"warning level\s*=\s*(\d+)", text, re.I)]
+    return "limited" if any(n < 100 for n in limits) or any(n > 0 for n in warnings) else "normal"
+
+
+@keep(15)
+def thermal_state() -> str:
+    return parse_pmset(run_tool("pmset", "-g", "therm")) if SYSTEM == "Darwin" else ""
+
+
+# --- The computer ----------------------------------------------------------------------------------------------------
+
+def uptime() -> int:
+    if SYSTEM == "Darwin":
+        return int(time.time()) - int(re.search(r"sec = (\d+)", run_tool("sysctl", "-n", "kern.boottime")).group(1))
+    if SYSTEM == "Windows":
         import ctypes
-        class MEMORYSTATUSEX(ctypes.Structure):
-            _fields_ = [
-                ("dwLength", ctypes.c_ulong),
-                ("dwMemoryLoad", ctypes.c_ulong),
-                ("ullTotalPhys", ctypes.c_ulonglong),
-                ("ullAvailPhys", ctypes.c_ulonglong),
-                ("ullTotalPageFile", ctypes.c_ulonglong),
-                ("ullAvailPageFile", ctypes.c_ulonglong),
-                ("ullTotalVirtual", ctypes.c_ulonglong),
-                ("ullAvailVirtual", ctypes.c_ulonglong),
-                ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
-            ]
-        stat = MEMORYSTATUSEX()
-        stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
-            total_ram = int(stat.ullTotalPhys)
-            free_ram = int(stat.ullAvailPhys)
-            used_ram = total_ram - free_ram
-    except Exception:
-        pass
+        ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
+        return int(ctypes.windll.kernel32.GetTickCount64() // 1000)
+    return int(float(read_file("/proc/uptime").split()[0]))
 
-    # Disk partitions (scan drives C: through Z:)
-    partitions = []
-    try:
-        import shutil
-        import string
-        for letter in string.ascii_uppercase:
-            drive = f"{letter}:\\"
-            if os.path.exists(drive):
-                try:
-                    usage = shutil.disk_usage(drive)
-                    partitions.append({
-                        "mountpoint": f"{letter}:",
-                        "device": f"{letter}:",
-                        "fstype": "NTFS",
-                        "totalBytes": int(usage.total),
-                        "usedBytes": int(usage.used),
-                        "freeBytes": int(usage.free),
-                        "percent": round(usage.used / usage.total * 100, 1) if usage.total > 0 else 0.0
-                    })
-                except Exception:
-                    pass
-    except Exception:
-        pass
 
-    partitions.sort(key=lambda p: (-p.get("totalBytes", 0), p.get("mountpoint", "")))
+@keep(3600)
+def os_version() -> str:
+    if SYSTEM == "Darwin":
+        return platform.mac_ver()[0]
+    if SYSTEM == "Linux":
+        match = re.search(r'^PRETTY_NAME="?([^"\n]+)', attempt("", read_file, "/etc/os-release"), re.M)
+        if match:
+            return match.group(1)
+    return platform.release()
 
+
+def measure() -> dict:
+    usage, cores = attempt((0.0, []), cpu_usage)
+    model, physical = attempt(("", 0), cpu_info)
+    logical = os.cpu_count() or 1
     return {
         "hostname": platform.node(),
-        "os": "Windows",
-        "osVersion": platform.release() or "Windows 11/10",
-        "kernel": platform.version(),
-        "uptimeSeconds": get_uptime(),
-        "cpuModel": cpu_model,
-        "cpuPhysicalCores": phys_cores,
-        "cpuLogicalCores": logical_cores,
-        "cpuUsagePercent": 0.0,
-        "coreUsages": [],
-        "loadAverage": [],
-        "ramTotalBytes": total_ram,
-        "ramUsedBytes": used_ram,
-        "ramFreeBytes": free_ram,
-        "ramWiredBytes": 0,
-        "ramCompressedBytes": 0,
-        "swapTotalBytes": 0,
-        "swapUsedBytes": 0,
-        "temperatures": [],
-        "partitions": partitions
+        "os": "macOS" if SYSTEM == "Darwin" else SYSTEM,
+        "osVersion": attempt("", os_version),
+        "kernel": platform.release(),
+        "uptimeSeconds": attempt(0, uptime),
+        "cpuModel": model or platform.machine(),
+        "cpuPhysicalCores": physical or logical,
+        "cpuLogicalCores": logical,
+        "cpuUsagePercent": usage,
+        "coreUsages": cores,
+        "loadAverage": [round(x, 2) for x in attempt((), lambda: os.getloadavg())],
+        **attempt(memory(), read_memory),
+        "temperatures": attempt([], read_temperatures),
+        "thermalState": attempt("", thermal_state),
+        "partitions": attempt([], read_disks),
     }
 
 
-def get_system_metrics() -> dict:
-    if HAVE_PSUTIL:
-        # High resolution psutil collector
-        cores = psutil.cpu_percent(percpu=True, interval=0.1)
-        mem = psutil.virtual_memory()
-        swap = psutil.swap_memory()
-        disks = []
-        for p in psutil.disk_partitions():
+# --- Answering -------------------------------------------------------------------------------------------------------
+
+class Collector:
+    """
+    Measures in the background, but only while someone is asking. Answers come at once, so the app sees the real speed of
+    the connection, and several viewers cost no more than one.
+    """
+
+    def __init__(self, take=measure, pause=1.0, patience=30.0, fresh=5.0):
+        self._take, self._pause, self._patience, self._fresh = take, pause, patience, fresh
+        self._changed = threading.Condition()
+        self._running = False
+        self._wanted_until = 0.0
+        self._count = 0
+        self._latest = None
+        self._latest_at = 0.0
+        self._error = None
+
+    def get(self, timeout: float = 6.0) -> dict:
+        with self._changed:
+            now = time.monotonic()
+            self._wanted_until = now + self._patience
+            count = self._count
+            self._start()
+            if self._latest is None or now - self._latest_at > self._fresh:
+                self._changed.wait_for(lambda: self._count != count, timeout)
+                if self._count == count:
+                    raise TimeoutError("Measuring takes too long")
+                if self._error:
+                    raise self._error
+            return self._latest
+
+    def _start(self):
+        if not self._running:
+            self._running = True
+            threading.Thread(target=self._run, daemon=True, name="collector").start()
+
+    def _run(self):
+        while True:
+            result, error = None, None
             try:
-                u = psutil.disk_usage(p.mountpoint)
-                disks.append({
-                    "mountpoint": p.mountpoint,
-                    "device": p.device,
-                    "fstype": p.fstype,
-                    "totalBytes": u.total,
-                    "usedBytes": u.used,
-                    "freeBytes": u.free,
-                    "percent": u.percent
-                })
-            except Exception:
-                pass
-
-        temps = []
-        if hasattr(psutil, "sensors_temperatures"):
-            st = psutil.sensors_temperatures()
-            for key, entries in (st or {}).items():
-                for e in entries:
-                    temps.append({
-                        "label": f"{key} {e.label or ''}".strip(),
-                        "tempCelsius": e.current,
-                        "criticalCelsius": e.critical or 100.0
-                    })
-
-        if not temps and platform.system() == "Darwin":
-            try:
-                pm_out = subprocess.check_output(["pmset", "-g", "therm"], text=True)
-                state_label = "Nominal"
-                if "warning" in pm_out.lower():
-                    state_label = "Warning"
-                temps.append({"label": f"Apple Silicon Thermal ({state_label})", "tempCelsius": 42.0, "criticalCelsius": 100.0})
-            except Exception:
-                temps.append({"label": "Apple SoC", "tempCelsius": 40.0, "criticalCelsius": 100.0})
-
-        cpu_model = platform.processor() or "CPU"
-        if platform.system() == "Darwin":
-            try:
-                cpu_model = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
-            except Exception:
-                cpu_model = "Apple Silicon"
-
-        os_name = "macOS" if platform.system() == "Darwin" else platform.system()
-        os_version = platform.mac_ver()[0] if platform.system() == "Darwin" else platform.release()
-
-        disks.sort(key=lambda p: (-p.get("totalBytes", 0), p.get("mountpoint", "")))
-
-        return {
-            "hostname": platform.node(),
-            "os": os_name,
-            "osVersion": os_version,
-            "kernel": platform.version().split(";")[0],
-            "uptimeSeconds": get_uptime(),
-            "cpuModel": cpu_model,
-            "cpuPhysicalCores": psutil.cpu_count(logical=False) or 1,
-            "cpuLogicalCores": psutil.cpu_count(logical=True) or 1,
-            "cpuUsagePercent": psutil.cpu_percent(),
-            "coreUsages": cores,
-            "loadAverage": [round(x, 2) for x in os.getloadavg()] if hasattr(os, "getloadavg") else [],
-            "ramTotalBytes": mem.total,
-            "ramUsedBytes": mem.used,
-            "ramFreeBytes": mem.free,
-            "ramWiredBytes": getattr(mem, "wired", 0),
-            "ramCompressedBytes": getattr(mem, "compressed", 0),
-            "swapTotalBytes": swap.total,
-            "swapUsedBytes": swap.used,
-            "temperatures": temps,
-            "partitions": disks
-        }
-
-    # Fallback to pure native collectors
-    if platform.system() == "Darwin":
-        return get_mac_metrics()
-    elif platform.system() == "Windows":
-        return get_windows_metrics()
-    return get_linux_metrics()
+                result = self._take()
+            except Exception as e:
+                error = e
+            with self._changed:
+                self._error = error
+                if error is None:
+                    self._latest, self._latest_at = result, time.monotonic()
+                self._count += 1
+                self._changed.notify_all()
+                if time.monotonic() > self._wanted_until:
+                    self._running = False
+                    return
+            time.sleep(self._pause)
 
 
-class MetricsHandler(http.server.BaseHTTPRequestHandler):
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "PulseAgent"
+    sys_version = ""
+    timeout = 10  # a connection that says nothing is closed
+    collector = Collector()
+
     def log_message(self, format, *args):
-        pass  # Suppress console log spam
+        pass
 
     def do_GET(self):
-        if self.path == "/metrics":
-            data = get_system_metrics()
-            payload = json.dumps(data).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-        elif self.path == "/ping":
-            payload = json.dumps({"status": "ok", "timestamp": int(time.time() * 1000)}).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-        else:
-            self.send_response(404)
-            self.end_headers()
-
-
-def run():
-    print(f"[*] PulseAgent starting on 0.0.0.0:{PORT}...")
-    print(f"[*] OS: {platform.system()} {platform.release()} ({platform.machine()})")
-    print(f"[*] psutil mode: {'ENABLED' if HAVE_PSUTIL else 'BUILT-IN SYSTEM TOOLS (Zero-deps)'}")
-    print(f"[*] Metrics endpoint: http://0.0.0.0:{PORT}/metrics")
-
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("0.0.0.0", PORT), MetricsHandler) as httpd:
+        path = urlsplit(self.path).path.rstrip("/")
         try:
-            httpd.serve_forever()
+            if path == "/metrics":
+                self._answer(200, self.collector.get())
+            elif path == "/ping":
+                self._answer(200, {"status": "ok", "timestamp": int(time.time() * 1000)})
+            else:
+                self._answer(404, {"error": "Ask for /metrics or /ping"})
+        except (ConnectionError, socket.timeout):
+            pass  # the app was closed
+        except Exception as e:
+            attempt(None, self._answer, 500, {"error": f"{type(e).__name__}: {e}"})
+
+    def _answer(self, code: int, data: dict):
+        payload = json.dumps(data).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows this would let a second agent start on the same port, and both would answer at random.
+    allow_reuse_address = SYSTEM != "Windows"
+
+    def server_bind(self):
+        # Without HTTPServer's lookup of the computer's own name, which can take seconds if no name server answers.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address):
+        pass  # one broken connection is no reason to fill the log
+
+
+def main(arguments: list) -> int:
+    if arguments == ["--once"]:
+        print(json.dumps(measure(), indent=2))
+        return 0
+    if arguments:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    address, port = os.environ.get("PULSE_BIND", "0.0.0.0"), os.environ.get("PULSE_PORT", "9190")
+    try:
+        server = Server((address, int(port)), Handler)
+    except (ValueError, OverflowError):
+        print(f"PULSE_PORT is not a port: {port}", file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f"Cannot answer on {address}:{port}. Is the agent already running? ({e})", file=sys.stderr)
+        return 1
+    print(f"PulseAgent answers on http://{address}:{port}/metrics ({'with' if psutil else 'without'} psutil)", flush=True)
+    with server:
+        try:
+            server.serve_forever()
         except KeyboardInterrupt:
-            print("\n[*] PulseAgent stopped.")
+            pass
+    return 0
 
 
 if __name__ == "__main__":
-    run()
+    sys.exit(main(sys.argv[1:]))
