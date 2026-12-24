@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.naryzach.tailpulse.data.ThermalSensor
 import com.naryzach.tailpulse.data.ConnectionMode
 import com.naryzach.tailpulse.data.ServerHealthSnapshot
 import com.naryzach.tailpulse.data.ServerNode
@@ -320,7 +321,12 @@ fun HostDetailScreen(
                                     metrics.temperatures.size > 1 -> "Hottest of ${metrics.temperatures.size} sensors: ${hottest.label}"
                                     else -> hottest.label
                                 },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
+                                color = when {
+                                    hottest != null -> temperatureColor(hottest)
+                                    metrics.thermalState == "limited" -> AccentYellow
+                                    else -> SecondaryTeal
+                                }
                             )
                         }
                     }
@@ -510,11 +516,7 @@ fun HostDetailScreen(
                                             fontSize = 13.sp,
                                             fontFamily = FontFamily.Monospace,
                                             fontWeight = FontWeight.Bold,
-                                            color = when {
-                                                sensor.tempCelsius >= sensor.criticalCelsius * 0.95f -> AccentRed
-                                                sensor.tempCelsius >= sensor.criticalCelsius * 0.8f -> AccentYellow
-                                                else -> SecondaryTeal
-                                            }
+                                            color = temperatureColor(sensor)
                                         )
                                     }
                                 }
@@ -581,4 +583,10 @@ private fun AgentSetupCard(port: Int, isWindows: Boolean, color: Color) {
             )
         }
     }
+}
+
+private fun temperatureColor(sensor: ThermalSensor) = when {
+    sensor.tempCelsius >= sensor.criticalCelsius * 0.95f -> AccentRed
+    sensor.tempCelsius >= sensor.criticalCelsius * 0.8f -> AccentYellow
+    else -> SecondaryTeal
 }

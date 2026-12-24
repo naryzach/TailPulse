@@ -285,12 +285,10 @@ fun DiscoveredDeviceCard(
                         )
                     }
                     Text(
-                        text = "${device.tailscaleIpv4} • ${device.os}",
+                        text = "${device.tailscaleIpv4} • ${device.systemName}",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = TextSecondary
                     )
                 }
             }

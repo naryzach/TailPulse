@@ -85,6 +85,7 @@ import com.naryzach.tailpulse.data.PveTaskItem
 import com.naryzach.tailpulse.data.ServerHealthSnapshot
 import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.formatByteSize
+import com.naryzach.tailpulse.data.pveSystemName
 import com.naryzach.tailpulse.data.formatStorageUsagePair
 import com.naryzach.tailpulse.data.formatUptimeShort
 import com.naryzach.tailpulse.data.percentOf
@@ -128,7 +129,7 @@ fun ProxmoxCockpitScreen(
     val resolvedNode = snapshot?.resolvedPveNodeName?.ifBlank { null } ?: server.pveNodeName.ifBlank { "pve" }
     val tabs = listOf(
         "Overview",
-        "Guests (${snapshot?.pveGuests?.size ?: 0})",
+        if (snapshot?.rawPveStatus != null) "Guests (${snapshot.pveGuests.size})" else "Guests",
         "Storage",
         "Advanced"
     )
@@ -184,12 +185,14 @@ fun ProxmoxCockpitScreen(
                 selectedTabIndex = selectedTab,
                 edgePadding = 0.dp,
                 containerColor = BgDark,
-                contentColor = PrimaryBlue
+                contentColor = PrimaryBlue,
+                divider = {}
             ) {
                 tabs.forEachIndexed { index, title ->
                     Tab(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
+                        unselectedContentColor = TextSecondary,
                         text = {
                             Text(
                                 text = title,
@@ -201,6 +204,8 @@ fun ProxmoxCockpitScreen(
                     )
                 }
             }
+
+            HorizontalDivider(color = BorderDark)
 
             ProblemBanner(snapshot, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
 
@@ -325,50 +330,15 @@ fun ProxmoxOverviewTab(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1.2f)) {
-                                Text(text = "Kernel", fontSize = 11.sp, color = TextMuted)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                val cleanKernel = status.kversion.removePrefix("Linux ").split(" ").firstOrNull()?.ifBlank { null } ?: status.kversion.take(15)
-                                Text(
-                                    text = cleanKernel,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(text = "Proxmox VE", fontSize = 11.sp, color = TextMuted)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                val cleanPve = status.pveversion.removePrefix("pve-manager/").substringBefore("/").ifBlank { "–" }
-                                Text(
-                                    text = cleanPve,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = AccentOrange,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column(modifier = Modifier.weight(0.9f), horizontalAlignment = Alignment.End) {
-                                Text(text = "Uptime", fontSize = 11.sp, color = TextMuted)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = formatUptimeShort(status.uptime),
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = TextPrimary,
-                                    maxLines = 1
-                                )
-                            }
+                            val kernel = status.kversion.removePrefix("Linux ").substringBefore(' ')
+                            val version = status.pveversion.removePrefix("pve-manager/").substringBefore('/')
+                            NodeFact("Kernel", kernel, TextPrimary)
+                            NodeFact("Proxmox VE", version, AccentOrange)
+                            NodeFact("Uptime", formatUptimeShort(status.uptime), TextPrimary)
                         }
 
                         // Extra status badges: I/O Wait, Cluster Quorum, Pending Updates
@@ -427,7 +397,7 @@ fun ProxmoxOverviewTab(
                         modifier = Modifier.weight(1f)
                     )
                     MetricGaugeCard(
-                        title = "Memory",
+                        title = "RAM",
                         value = String.format("%.1f GB", usedRamGb),
                         percentage = ramPct,
                         icon = Icons.Default.Storage,
@@ -658,7 +628,7 @@ fun ProxmoxGuestsTab(
     guestPendingAction?.let { (guest, action) ->
         AlertDialog(
             onDismissRequest = { guestPendingAction = null },
-            title = { Text(text = "$action ${guest.name.ifBlank { guest.vmid.toString() }}?") },
+            title = { Text(text = "${actionLabel(action)} ${guest.name.ifBlank { guest.vmid.toString() }}?") },
             text = {
                 Text(
                     when (action) {
@@ -678,7 +648,7 @@ fun ProxmoxGuestsTab(
                         containerColor = if (action == "Shutdown") AccentRed else PrimaryBlue
                     )
                 ) {
-                    Text(action)
+                    Text(actionLabel(action))
                 }
             },
             dismissButton = {
@@ -836,7 +806,7 @@ fun GuestCard(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -961,7 +931,7 @@ fun GuestCard(
                     val metaParts = buildList {
                         if (!networkInfo?.bridge.isNullOrBlank()) add("Bridge ${networkInfo!!.bridge}")
                         if (!networkInfo?.macAddress.isNullOrBlank()) add("MAC ${networkInfo!!.macAddress}")
-                        if (!networkInfo?.osType.isNullOrBlank()) add("Type ${networkInfo!!.osType}")
+                        if (pveSystemName(networkInfo?.osType.orEmpty()).isNotEmpty()) add("System ${pveSystemName(networkInfo!!.osType)}")
                         if (networkInfo?.onBoot == true) add("Starts with the server")
                     }
                     if (metaParts.isNotEmpty()) {
@@ -969,9 +939,7 @@ fun GuestCard(
                             text = metaParts.joinToString(" • "),
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = TextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            color = TextSecondary
                         )
                     }
                 }
@@ -1074,7 +1042,7 @@ fun GuestCard(
                     ) {
                         Icon(imageVector = Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(14.dp), tint = AccentRed)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "Shutdown", fontSize = 12.sp, color = AccentRed)
+                        Text(text = "Shut down", fontSize = 12.sp, color = AccentRed)
                     }
                 } else {
                     Button(
@@ -1339,7 +1307,7 @@ fun ProxmoxAdvancedTab(
         val isShutdown = cmd.equals("shutdown", ignoreCase = true)
         AlertDialog(
             onDismissRequest = { pendingNodePower = null },
-            title = { Text("${cmd.replaceFirstChar { it.uppercase() }} $nodeName?") },
+            title = { Text("${actionLabel(cmd)} $nodeName?") },
             text = {
                 Text(
                     "This is the Proxmox server itself (${server.host}). All its VMs and containers go down with it." +
@@ -1354,7 +1322,7 @@ fun ProxmoxAdvancedTab(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = if (isShutdown) AccentRed else AccentOrange)
                 ) {
-                    Text(cmd.replaceFirstChar { it.uppercase() })
+                    Text(actionLabel(cmd))
                 }
             },
             dismissButton = {
@@ -1830,7 +1798,7 @@ fun ProxmoxAdvancedTab(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Shutdown", fontSize = 12.sp, color = AccentRed)
+                            Text("Shut down", fontSize = 12.sp, color = AccentRed)
                         }
                     }
                 }
@@ -1947,5 +1915,16 @@ private fun InfoChipPill(
             fontWeight = FontWeight.SemiBold,
             color = color
         )
+    }
+}
+
+private fun actionLabel(action: String) = if (action.equals("shutdown", ignoreCase = true)) "Shut down" else action.replaceFirstChar { it.uppercase() }
+
+@Composable
+private fun NodeFact(label: String, value: String, color: Color) {
+    Column {
+        Text(text = label, fontSize = 11.sp, color = TextMuted)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(text = value.ifBlank { "–" }, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = color)
     }
 }

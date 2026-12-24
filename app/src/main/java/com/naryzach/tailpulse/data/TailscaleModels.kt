@@ -28,6 +28,9 @@ data class TailscaleDevice(
     val cleanName: String
         get() = hostname.ifBlank { name.split(".").firstOrNull() ?: "Device" }
 
+    val systemName: String
+        get() = if (os == "iOS") os else os.replaceFirstChar { it.uppercase() }.replace("MacOS", "macOS")
+
     /** The agent runs on computers only. */
     val isComputer: Boolean
         get() = listOf("android", "ios", "tvos").none { os.equals(it, ignoreCase = true) }

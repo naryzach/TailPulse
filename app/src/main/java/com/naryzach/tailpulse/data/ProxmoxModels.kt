@@ -509,3 +509,17 @@ fun sanitizeProxmoxToken(rawUser: String, rawSecret: String): Pair<String, Strin
     return Pair(user, secret)
 }
 
+/** The system of a guest in plain words. Proxmox has one entry for each Windows and the server versions of its time. */
+fun pveSystemName(osType: String): String = when (osType) {
+    "", "other", "unmanaged" -> ""
+    "l26" -> "Linux"
+    "l24" -> "Linux 2.4"
+    "win11" -> "Windows 11/2022/2025"
+    "win10" -> "Windows 10/2016/2019"
+    "win8" -> "Windows 8/2012"
+    "win7" -> "Windows 7"
+    "wvista" -> "Windows Vista"
+    "wxp" -> "Windows XP"
+    "w2k", "w2k3", "w2k8" -> osType.replace("w2k", "Windows 200").let { if (osType == "w2k") "Windows 2000" else it }
+    else -> osType.replaceFirstChar { it.uppercase() }
+}

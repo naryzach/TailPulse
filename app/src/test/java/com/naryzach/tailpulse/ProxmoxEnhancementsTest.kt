@@ -11,6 +11,7 @@ import com.naryzach.tailpulse.data.formatUptimeShort
 import com.naryzach.tailpulse.data.parseGuestConfigMetadata
 import com.naryzach.tailpulse.data.parseLxcInterfacesToIps
 import com.naryzach.tailpulse.data.parseQemuAgentInterfacesToIps
+import com.naryzach.tailpulse.data.pveSystemName
 import com.naryzach.tailpulse.network.AnsiTerminalBuffer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -156,5 +157,11 @@ class ProxmoxEnhancementsTest {
         assertEquals("2.00 TB", formatByteSize(2048L * gib))
         assertEquals("3d 5h", formatUptimeShort(3 * 86400L + 5 * 3600L + 120L))
         assertEquals("45m", formatUptimeShort(45 * 60L))
+    }
+
+    @Test
+    fun testSystemNames() {
+        val names = listOf("l26", "win11", "w2k", "w2k8", "debian", "unmanaged", "").map(::pveSystemName)
+        assertEquals(listOf("Linux", "Windows 11/2022/2025", "Windows 2000", "Windows 2008", "Debian", "", ""), names)
     }
 }

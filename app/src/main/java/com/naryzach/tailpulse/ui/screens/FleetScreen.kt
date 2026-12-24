@@ -258,29 +258,34 @@ fun FleetStatsBanner(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             StatItem(
                 label = "Online",
                 value = "$onlineCount / $totalCount",
-                color = if (onlineCount == totalCount && totalCount > 0) SecondaryTeal else AccentYellow,
+                color = when {
+                    totalCount == 0 -> TextSecondary
+                    onlineCount == totalCount -> SecondaryTeal
+                    else -> AccentYellow
+                },
                 modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
+                    .align(Alignment.CenterVertically)
                     .width(1.dp)
                     .height(30.dp)
                     .background(BorderDark)
             )
             StatItem(
-                label = "Running VMs",
+                label = "Running guests",
                 value = "$totalGuests",
                 color = PrimaryBlue,
                 modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
+                    .align(Alignment.CenterVertically)
                     .width(1.dp)
                     .height(30.dp)
                     .background(BorderDark)
@@ -312,8 +317,10 @@ fun FleetStatsBanner(
                 Text(
                     text = "Find computers",
                     fontSize = 10.sp,
+                    lineHeight = 14.sp,
                     color = TextSecondary,
-                    maxLines = 1
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 6.dp)
                 )
             }
         }
@@ -335,8 +342,10 @@ fun StatItem(label: String, value: String, color: Color, modifier: Modifier = Mo
         Text(
             text = label,
             fontSize = 10.sp,
+            lineHeight = 14.sp,
             color = TextSecondary,
-            maxLines = 1
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 6.dp)
         )
     }
 }
@@ -401,12 +410,10 @@ fun UnconfiguredDeviceCard(
                         )
                     }
                     Text(
-                        text = "${device.tailscaleIpv4} • ${device.os}",
+                        text = "${device.tailscaleIpv4} • ${device.systemName}",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = TextMuted
                     )
                 }
             }
@@ -490,9 +497,10 @@ fun ServerCard(
                         Text(
                             text = server.name,
                             fontSize = 16.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -585,7 +593,7 @@ fun ServerCard(
                                 val rootPct = pveStatus.rootfs.used.toFloat() / pveStatus.rootfs.total.toFloat() * 100f
                                 "Root ${String.format("%.1f%%", rootPct)}"
                             }
-                            else -> "Proxmox VE"
+                            else -> ""
                         }
                         Text(
                             text = leftLabel,
@@ -594,7 +602,11 @@ fun ServerCard(
                             color = TextSecondary
                         )
                         Text(
-                            text = "${snapshot.guestCountRunning} of ${snapshot.guestCountTotal} VMs running",
+                            text = when {
+                                snapshot.guestCountTotal > 0 -> "${snapshot.guestCountRunning} of ${snapshot.guestCountTotal} guests running"
+                                pveStatus != null -> "No guests"
+                                else -> ""
+                            },
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
