@@ -121,9 +121,9 @@ class ScreensTest {
      * Robolectric measures a window without a fixed width twice for every layout, at two different widths. Compose's
      * text field asks for another layout whenever its width changes, so the test would never get to rest.
      */
-    private fun open(button: SemanticsNodeInteraction, text: String) = widenWindow(text) {
+    private fun open(button: SemanticsNodeInteraction, text: String) {
         button.assertIsDisplayed()
-        button.performClick()
+        widenWindow(text) { button.performClick() }
     }
 
     private fun widenWindow(text: String, open: () -> Unit) {
@@ -152,6 +152,7 @@ class ScreensTest {
     private fun back() {
         rule.waitForIdle()
         scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
     }
 
     private fun show(content: @Composable () -> Unit) = scenario!!.onActivity { it.setContent { TailPulseTheme { content() } } }
@@ -206,6 +207,7 @@ class ScreensTest {
         scrollTo("Who can see what")
         picture("$look-03-guide-end")
         back()
+        waitFor("No servers yet")
         open(rule.onNodeWithContentDescription("Add server"), "Allow self-signed certificate")
         picture("$look-04-add")
         type("Tailscale IP or name", "my server")
