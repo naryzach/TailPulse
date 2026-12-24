@@ -803,7 +803,7 @@ fun GuestCard(
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = guest.name.ifBlank { "ID ${guest.vmid}" },
+                        text = guest.name.ifBlank { "No name" },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,
@@ -811,36 +811,41 @@ fun GuestCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    Text(
-                        text = " (${guest.vmid})",
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = TextSecondary
-                    )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SurfaceVariantDark)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = if (isTemplate) "TEMPLATE" else guest.status.uppercase(),
-                        fontSize = 10.sp,
+                        text = "ID ${guest.vmid}",
+                        fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor
+                        color = TextSecondary
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceVariantDark)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(statusColor)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (isTemplate) "TEMPLATE" else guest.status.uppercase(),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = statusColor
+                        )
+                    }
                 }
             }
 
