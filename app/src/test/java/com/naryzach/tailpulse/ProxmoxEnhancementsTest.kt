@@ -136,10 +136,10 @@ class ProxmoxEnhancementsTest {
     @Test
     fun diskAndTermProxyJsonFlexibility() {
         val diskNum = json.decodeFromString<PveDiskItem>("""{"devpath":"/dev/nvme0n1","wearout":98,"health":"PASSED"}""")
-        assertEquals(98, diskNum.wearoutPercent)
+        assertEquals(98, diskNum.lifeLeftPercent)
 
         val diskNa = json.decodeFromString<PveDiskItem>("""{"devpath":"/dev/sda","wearout":"N/A","health":"PASSED"}""")
-        assertNull(diskNa.wearoutPercent)
+        assertNull(diskNa.lifeLeftPercent)
 
         val proxyInt = json.decodeFromString<PveTermProxyResponse>("""{"port":5901,"ticket":"PVEVNC:abc","user":"root@pam"}""")
         assertEquals("5901", proxyInt.portString)

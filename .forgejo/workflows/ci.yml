@@ -14,5 +14,15 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Test the agent
+        run: python3 -m unittest discover agent
       - name: Test and assemble debug APK
         run: sh ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs=-Xmx2g -Dorg.gradle.workers.max=2 :app:testDebugUnitTest :app:assembleDebug
+      - name: Pictures of the screens
+        if: always() && github.event_name == 'pull_request'
+        uses: forgejo/upload-artifact@v4
+        with:
+          name: screens
+          path: app/build/screens
+          retention-days: 7
+          if-no-files-found: ignore

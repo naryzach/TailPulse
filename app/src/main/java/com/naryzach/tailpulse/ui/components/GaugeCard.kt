@@ -31,7 +31,6 @@ import com.naryzach.tailpulse.ui.theme.PrimaryBlue
 import com.naryzach.tailpulse.ui.theme.SecondaryTeal
 import com.naryzach.tailpulse.ui.theme.SurfaceDark
 import com.naryzach.tailpulse.ui.theme.SurfaceVariantDark
-import com.naryzach.tailpulse.ui.theme.TextMuted
 import com.naryzach.tailpulse.ui.theme.TextPrimary
 import com.naryzach.tailpulse.ui.theme.TextSecondary
 
@@ -106,8 +105,8 @@ fun MetricGaugeCard(
                         text = subtitle,
                         fontSize = 10.sp,
                         lineHeight = 14.sp,
-                        color = TextMuted,
-                        maxLines = 1,
+                        color = TextSecondary,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

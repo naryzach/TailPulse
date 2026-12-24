@@ -60,6 +60,7 @@ object NetworkClientFactory {
         return if (allowSelfSigned) permissiveClient else standardClient
     }
 
+    /** For the terminal, where nothing may happen for a long time. */
     fun getWebSocketClient(allowSelfSigned: Boolean): OkHttpClient {
         return if (allowSelfSigned) permissiveWebSocketClient else standardWebSocketClient
     }

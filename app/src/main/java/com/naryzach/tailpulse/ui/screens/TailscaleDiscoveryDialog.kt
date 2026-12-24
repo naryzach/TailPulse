@@ -1,7 +1,6 @@
 package com.naryzach.tailpulse.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,30 +11,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopMac
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,30 +36,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerType
 import com.naryzach.tailpulse.data.TailscaleDevice
+import com.naryzach.tailpulse.ui.components.FormField
 import com.naryzach.tailpulse.ui.theme.AccentOrange
 import com.naryzach.tailpulse.ui.theme.AccentPurple
 import com.naryzach.tailpulse.ui.theme.AccentRed
-import com.naryzach.tailpulse.ui.theme.BorderDark
 import com.naryzach.tailpulse.ui.theme.PrimaryBlue
 import com.naryzach.tailpulse.ui.theme.SecondaryTeal
 import com.naryzach.tailpulse.ui.theme.StatusOffline
 import com.naryzach.tailpulse.ui.theme.StatusOnline
 import com.naryzach.tailpulse.ui.theme.SurfaceDark
 import com.naryzach.tailpulse.ui.theme.SurfaceVariantDark
-import com.naryzach.tailpulse.ui.theme.TextMuted
 import com.naryzach.tailpulse.ui.theme.TextPrimary
 import com.naryzach.tailpulse.ui.theme.TextSecondary
 
@@ -83,7 +76,7 @@ fun TailscaleDiscoveryDialog(
     onSelectDeviceToConfigure: (TailscaleDevice) -> Unit
 ) {
     var apiKey by remember { mutableStateOf(initialApiKey) }
-    var tailnet by remember { mutableStateOf(initialTailnet) }
+    var tailnet by rememberSaveable { mutableStateOf(initialTailnet) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -94,9 +87,9 @@ fun TailscaleDiscoveryDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp)
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -118,13 +111,13 @@ fun TailscaleDiscoveryDialog(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Tailnet Auto-Discovery",
+                            text = "Find on the tailnet",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Scan and import machines from your Tailscale network",
+                            text = "Asks Tailscale for the list of your devices",
                             fontSize = 11.sp,
                             color = TextSecondary
                         )
@@ -133,37 +126,20 @@ fun TailscaleDiscoveryDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Input fields
-                OutlinedTextField(
-                    value = tailnet,
-                    onValueChange = { tailnet = it },
-                    label = { Text("Tailnet Name (Optional)") },
-                    placeholder = { Text("e.g. your-tailnet.ts.net or leave blank") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryBlue,
-                        unfocusedBorderColor = BorderDark,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
+                FormField(
+                    label = "Tailscale API key",
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("Tailscale API Key") },
-                    placeholder = { Text("tskey-api-...") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryBlue,
-                        unfocusedBorderColor = BorderDark,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
+                    placeholder = "tskey-api-...",
+                    hint = "From login.tailscale.com under Settings → Keys",
+                    isSecret = true
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FormField(
+                    label = "Tailnet name (optional)",
+                    value = tailnet,
+                    onValueChange = { tailnet = it },
+                    placeholder = "example.ts.net"
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -181,11 +157,11 @@ fun TailscaleDiscoveryDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Scanning Tailnet...")
+                        Text("Asking Tailscale…")
                     } else {
                         Icon(imageVector = Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Discover Machines")
+                        Text("Find computers")
                     }
                 }
 
@@ -194,7 +170,7 @@ fun TailscaleDiscoveryDialog(
                     Text(
                         text = errorMessage,
                         fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 17.sp,
                         color = AccentRed
                     )
                 }
@@ -202,7 +178,7 @@ fun TailscaleDiscoveryDialog(
                 if (discoveredDevices.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "FOUND ON TAILNET (${discoveredDevices.size})",
+                        text = "FOUND ON THE TAILNET (${discoveredDevices.size})",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -210,22 +186,11 @@ fun TailscaleDiscoveryDialog(
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
 
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(260.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(discoveredDevices, key = { it.id.ifBlank { it.cleanName } }) { device ->
-                            val isAlreadyConfigured = configuredServers.any {
-                                it.host.equals(device.tailscaleIpv4, ignoreCase = true) ||
-                                        it.host.equals(device.hostname, ignoreCase = true) ||
-                                        it.host.equals(device.name, ignoreCase = true)
-                            }
-
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        discoveredDevices.sortedByDescending { it.isOnline }.forEach { device ->
                             DiscoveredDeviceCard(
                                 device = device,
-                                isConfigured = isAlreadyConfigured,
+                                isConfigured = device.isAmong(configuredServers),
                                 onConfigure = { onSelectDeviceToConfigure(device) }
                             )
                         }
@@ -282,7 +247,7 @@ fun DiscoveredDeviceCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -306,21 +271,26 @@ fun DiscoveredDeviceCard(
                             text = device.cleanName,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(if (device.online) StatusOnline else StatusOffline)
+                                .background(if (device.isOnline) StatusOnline else StatusOffline)
                         )
                     }
                     Text(
                         text = "${device.tailscaleIpv4} • ${device.os}",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = TextMuted
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -341,7 +311,7 @@ fun DiscoveredDeviceCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Configured",
+                        text = "Added",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = SecondaryTeal
@@ -352,13 +322,7 @@ fun DiscoveredDeviceCard(
                     onClick = onConfigure,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = PrimaryBlue)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.VpnKey,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "Add Keys", fontSize = 11.sp)
+                    Text(text = "Add", fontSize = 13.sp)
                 }
             }
         }

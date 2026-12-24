@@ -1,23 +1,22 @@
 package com.naryzach.tailpulse.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,8 +35,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -66,18 +63,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,6 +85,8 @@ import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.network.ProxmoxService
 import com.naryzach.tailpulse.network.ProxmoxShellClient
 import com.naryzach.tailpulse.network.ShellConnectionState
+import com.naryzach.tailpulse.ui.components.FormField
+import com.naryzach.tailpulse.ui.components.copyToClipboard
 import com.naryzach.tailpulse.ui.theme.AccentOrange
 import com.naryzach.tailpulse.ui.theme.AccentRed
 import com.naryzach.tailpulse.ui.theme.AccentYellow
@@ -123,7 +123,6 @@ fun ProxmoxShellScreen(
     val connectionState by shellClient.state.collectAsState()
     val shellError by shellClient.errorMessage.collectAsState()
     val terminalOutput by shellClient.terminalOutput.collectAsState()
-    val rawPlainText by shellClient.rawPlainText.collectAsState()
 
     val defaultUsername = remember(server.tokenUser) {
         val base = server.tokenUser.substringBefore("!").trim()
@@ -137,7 +136,6 @@ fun ProxmoxShellScreen(
     var username by remember { mutableStateOf(defaultUsername) }
     var password by remember { mutableStateOf(server.pvePassword) }
     var otpCode by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
     var rememberPassword by remember { mutableStateOf(server.pvePassword.isNotBlank()) }
     var isAuthenticating by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
@@ -147,6 +145,8 @@ fun ProxmoxShellScreen(
     var commandInput by remember { mutableStateOf("") }
     var terminalFontSize by remember { mutableFloatStateOf(12f) }
     val terminalScrollState = rememberScrollState()
+    var followsOutput by remember { mutableStateOf(true) }
+    val isRememberable = username.trim() == defaultUsername // The password is saved for this user.
 
     fun startLoginAndConnect(user: String, pass: String, otp: String?, persistPass: Boolean) {
         coroutineScope.launch {
@@ -158,13 +158,14 @@ fun ProxmoxShellScreen(
                 val ticket = res.getOrThrow()
                 activeTicket = ticket
                 onTicketAcquired(ticket)
-                if (persistPass && pass.isNotBlank()) {
-                    onSavePassword(pass)
+                val saved = if (persistPass && user.trim() == defaultUsername) pass else ""
+                if (saved != server.pvePassword) {
+                    onSavePassword(saved)
                 }
                 needsLogin = false
                 shellClient.connectWithTicket(server, ticket, target)
             } else {
-                authError = res.exceptionOrNull()?.localizedMessage ?: "Authentication failed"
+                authError = res.exceptionOrNull()?.message ?: "The sign-in failed."
                 needsLogin = true
             }
         }
@@ -178,13 +179,25 @@ fun ProxmoxShellScreen(
             needsLogin = false
             shellClient.connectWithTicket(server, existingTicket, target)
         } else if (server.pvePassword.isNotBlank()) {
-            startLoginAndConnect(defaultUsername, server.pvePassword, null, persistPass = false)
+            startLoginAndConnect(defaultUsername, server.pvePassword, null, persistPass = true)
         }
     }
 
-    // Auto-scroll to bottom when new terminal output arrives
-    LaunchedEffect(terminalOutput.text.length) {
-        terminalScrollState.animateScrollTo(terminalScrollState.maxValue)
+    // New output stays in view, unless the user has scrolled up to read.
+    LaunchedEffect(terminalScrollState) {
+        launch {
+            terminalScrollState.interactionSource.interactions.collect { if (it is DragInteraction.Start) followsOutput = false }
+        }
+        launch {
+            snapshotFlow { !terminalScrollState.isScrollInProgress && terminalScrollState.value >= terminalScrollState.maxValue - 24 }
+                .collect { isAtEnd -> if (isAtEnd) followsOutput = true }
+        }
+        snapshotFlow { terminalScrollState.maxValue }.collect { if (followsOutput) terminalScrollState.scrollTo(it) }
+    }
+
+    fun send(command: String) {
+        followsOutput = true
+        shellClient.sendCommandLine(command)
     }
 
     // Cleanly close WebSocket when leaving screen
@@ -196,15 +209,15 @@ fun ProxmoxShellScreen(
 
     val statusColor = when (connectionState) {
         ShellConnectionState.CONNECTED -> SecondaryTeal
-        ShellConnectionState.CONNECTING, ShellConnectionState.AUTHENTICATING -> AccentYellow
+        ShellConnectionState.CONNECTING -> AccentYellow
         ShellConnectionState.ERROR -> AccentRed
         else -> TextMuted
     }
     val statusLabel = when {
-        isAuthenticating -> "AUTHENTICATING..."
-        needsLogin -> "SIGN IN REQUIRED"
+        isAuthenticating -> "SIGNING IN"
+        needsLogin -> "SIGN-IN NEEDED"
         connectionState == ShellConnectionState.CONNECTED -> "CONNECTED"
-        connectionState == ShellConnectionState.CONNECTING -> "CONNECTING..."
+        connectionState == ShellConnectionState.CONNECTING -> "CONNECTING"
         connectionState == ShellConnectionState.DISCONNECTED -> "DISCONNECTED"
         connectionState == ShellConnectionState.ERROR -> "ERROR"
         else -> "READY"
@@ -232,7 +245,7 @@ fun ProxmoxShellScreen(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "$statusLabel • ${server.host}",
+                                text = statusLabel,
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = statusColor,
@@ -262,29 +275,23 @@ fun ProxmoxShellScreen(
                                 12f -> 14f
                                 else -> 10.5f
                             }
-                        },
-                        modifier = Modifier.size(36.dp)
+                        }
                     ) {
                         Icon(
                             imageVector = Icons.Default.TextFields,
-                            contentDescription = "Cycle Font Size",
+                            contentDescription = "Text size",
                             tint = TextSecondary,
                             modifier = Modifier.size(19.dp)
                         )
                     }
                     IconButton(
                         onClick = {
-                            if (rawPlainText.isNotBlank()) {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Proxmox Shell Output", rawPlainText))
-                                Toast.makeText(context, "Terminal output copied", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.size(36.dp)
+                            if (terminalOutput.text.isNotBlank()) copyToClipboard(context, terminalOutput.text)
+                        }
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Copy Output",
+                            contentDescription = "Copy output",
                             tint = TextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -297,8 +304,7 @@ fun ProxmoxShellScreen(
                             } else {
                                 needsLogin = true
                             }
-                        },
-                        modifier = Modifier.size(36.dp)
+                        }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -319,10 +325,11 @@ fun ProxmoxShellScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding()
                     .background(BgDark)
                     .verticalScroll(rememberScrollState())
-                    .padding(18.dp)
-                    .imePadding(),
+                    .padding(18.dp),
                 contentAlignment = Alignment.TopCenter
             ) {
                 Card(
@@ -349,7 +356,7 @@ fun ProxmoxShellScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Proxmox Shell Sign-In",
+                                    text = "Sign in for the terminal",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary
@@ -366,7 +373,7 @@ fun ProxmoxShellScreen(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Text(
-                            text = "Proxmox VE requires a PAM user ticket (API tokens are blocked from termproxy by Proxmox). Connects natively over HTTPS port ${server.port} — no SSH port required.",
+                            text = "Proxmox opens a terminal only for a user with a password, not for an API token.",
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                             color = TextSecondary
@@ -391,73 +398,35 @@ fun ProxmoxShellScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        OutlinedTextField(
+                        fun signIn() {
+                            if (username.isNotBlank() && password.isNotBlank() && !isAuthenticating) {
+                                startLoginAndConnect(username, password, otpCode, rememberPassword)
+                            }
+                        }
+                        FormField(
+                            label = "User",
                             value = username,
                             onValueChange = { username = it },
-                            label = { Text("Proxmox Username") },
-                            placeholder = { Text("root@pam") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AccentOrange,
-                                unfocusedBorderColor = BorderDark,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            )
+                            placeholder = "root@pam",
+                            accent = AccentOrange
                         )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        OutlinedTextField(
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FormField(
+                            label = "Password",
                             value = password,
                             onValueChange = { password = it },
-                            label = { Text("Password") },
-                            singleLine = true,
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { showPassword = !showPassword }) {
-                                    Icon(
-                                        imageVector = if (showPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                        contentDescription = null,
-                                        tint = TextSecondary
-                                    )
-                                }
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    if (password.isNotBlank() && !isAuthenticating) {
-                                        startLoginAndConnect(username, password, otpCode.ifBlank { null }, rememberPassword)
-                                    }
-                                }
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AccentOrange,
-                                unfocusedBorderColor = BorderDark,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            )
+                            accent = AccentOrange,
+                            isSecret = true
                         )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        OutlinedTextField(
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FormField(
+                            label = "Code (optional)",
                             value = otpCode,
                             onValueChange = { otpCode = it },
-                            label = { Text("2FA / OTP Code (Optional)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PrimaryBlue,
-                                unfocusedBorderColor = BorderDark,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            )
+                            hint = "Only for two-step sign-in",
+                            accent = AccentOrange,
+                            keyboardType = KeyboardType.Number,
+                            onDone = ::signIn
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -468,26 +437,25 @@ fun ProxmoxShellScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(text = "Remember password for shell", fontSize = 13.sp, color = TextPrimary)
+                                Text(text = "Remember the password", fontSize = 13.sp, color = TextPrimary)
                                 Text(
-                                    text = "Stored locally for one-tap terminal access",
+                                    text = if (isRememberable) "Encrypted on this phone" else "Only for $defaultUsername",
                                     fontSize = 11.sp,
                                     color = TextMuted
                                 )
                             }
                             Switch(
-                                checked = rememberPassword,
+                                checked = rememberPassword && isRememberable,
                                 onCheckedChange = { rememberPassword = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = AccentOrange)
+                                enabled = isRememberable,
+                                colors = SwitchDefaults.colors(checkedTrackColor = AccentOrange)
                             )
                         }
 
                         Spacer(modifier = Modifier.height(18.dp))
 
                         Button(
-                            onClick = {
-                                startLoginAndConnect(username, password, otpCode.ifBlank { null }, rememberPassword)
-                            },
+                            onClick = ::signIn,
                             enabled = username.isNotBlank() && password.isNotBlank() && !isAuthenticating,
                             colors = ButtonDefaults.buttonColors(containerColor = AccentOrange),
                             shape = RoundedCornerShape(10.dp),
@@ -501,11 +469,11 @@ fun ProxmoxShellScreen(
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Authenticating...", fontWeight = FontWeight.SemiBold)
+                                Text("Signing in…", fontWeight = FontWeight.SemiBold)
                             } else {
                                 Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Open Interactive Shell", fontWeight = FontWeight.SemiBold)
+                                Text("Open the terminal", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -517,21 +485,22 @@ fun ProxmoxShellScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
                     .imePadding()
-                    .navigationBarsPadding()
             ) {
                 // Error / Re-Auth banner if something failed
-                if (connectionState == ShellConnectionState.ERROR && shellError != null) {
+                if (connectionState == ShellConnectionState.ERROR || connectionState == ShellConnectionState.DISCONNECTED) {
+                    val color = if (connectionState == ShellConnectionState.ERROR) AccentRed else AccentYellow
                     Surface(
-                        color = AccentRed.copy(alpha = 0.16f),
+                        color = color.copy(alpha = 0.16f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                             Text(
-                                text = shellError ?: "Shell error",
+                                text = shellError ?: "The terminal was closed.",
                                 fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = AccentRed
+                                lineHeight = 17.sp,
+                                color = color
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -546,7 +515,7 @@ fun ProxmoxShellScreen(
                                     },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
-                                    Text("Retry", fontSize = 11.sp, color = TextPrimary)
+                                    Text("Reconnect", fontSize = 11.sp, color = TextPrimary)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -556,57 +525,62 @@ fun ProxmoxShellScreen(
                                     },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
-                                    Text("Re-Sign In", fontSize = 11.sp, color = AccentOrange)
+                                    Text("Sign in again", fontSize = 11.sp, color = AccentOrange)
                                 }
                             }
                         }
                     }
                 }
 
-                // Scrollable Terminal Output Area
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .background(TerminalCanvasBg)
-                        .verticalScroll(terminalScrollState)
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    if (terminalOutput.text.isEmpty() && (connectionState == ShellConnectionState.CONNECTING || isAuthenticating)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = SecondaryTeal,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Opening Proxmox terminal session on ${target.displayTitle}...",
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = SecondaryTeal
-                            )
-                        }
-                    } else {
-                        SelectionContainer {
-                            Text(
-                                text = terminalOutput,
-                                style = TextStyle(
+                val terminalStyle = TextStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = terminalFontSize.sp,
+                    lineHeight = (terminalFontSize * 1.35f).sp,
+                    color = TerminalTextDefault
+                )
+                val tenCharacters = rememberTextMeasurer().measure("0".repeat(10), terminalStyle).size
+                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().background(TerminalCanvasBg)) {
+                    val space = with(LocalDensity.current) { (maxWidth - 20.dp).toPx() to (maxHeight - 16.dp).toPx() }
+                    val columns = (space.first * 10 / tenCharacters.width).toInt()
+                    val rows = (space.second / tenCharacters.height).toInt()
+                    LaunchedEffect(columns, rows) { shellClient.resize(columns, rows) }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(terminalScrollState)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        if (terminalOutput.text.isEmpty() && (connectionState == ShellConnectionState.CONNECTING || isAuthenticating)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(8.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = SecondaryTeal,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Opening the terminal…",
+                                    fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = terminalFontSize.sp,
-                                    lineHeight = (terminalFontSize * 1.35f).sp,
-                                    color = TerminalTextDefault
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                                    color = SecondaryTeal
+                                )
+                            }
+                        } else {
+                            SelectionContainer {
+                                Text(
+                                    text = terminalOutput,
+                                    style = terminalStyle,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }
 
-                // Quick-Key Toolbar (Mobile Terminal Ergonomics)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -621,6 +595,8 @@ fun ProxmoxShellScreen(
                     ShellQuickKeyChip("Esc", TextPrimary) { shellClient.sendInput("\u001b") }
                     ShellQuickKeyChip("↑", TextPrimary) { shellClient.sendInput("\u001b[A") }
                     ShellQuickKeyChip("↓", TextPrimary) { shellClient.sendInput("\u001b[B") }
+                    ShellQuickKeyChip("←", TextPrimary) { shellClient.sendInput("\u001b[D") }
+                    ShellQuickKeyChip("→", TextPrimary) { shellClient.sendInput("\u001b[C") }
                     ShellQuickKeyChip("Ctrl+L", SecondaryTeal) { shellClient.sendInput("\u000c") }
                     ShellQuickKeyChip("Ctrl+D", AccentOrange) { shellClient.sendInput("\u0004") }
                     ShellQuickKeyChip("Clear", TextSecondary) { shellClient.clearScreenBuffer() }
@@ -639,7 +615,7 @@ fun ProxmoxShellScreen(
                         onValueChange = { commandInput = it },
                         placeholder = {
                             Text(
-                                text = if (connectionState == ShellConnectionState.CONNECTED) "Enter command..." else "Not connected",
+                                text = if (connectionState == ShellConnectionState.CONNECTED) "Command" else "Not connected",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 13.sp,
                                 color = TextMuted
@@ -658,7 +634,7 @@ fun ProxmoxShellScreen(
                         ),
                         keyboardActions = KeyboardActions(
                             onSend = {
-                                shellClient.sendCommandLine(commandInput)
+                                send(commandInput)
                                 commandInput = ""
                             }
                         ),
@@ -675,7 +651,7 @@ fun ProxmoxShellScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            shellClient.sendCommandLine(commandInput)
+                            send(commandInput)
                             commandInput = ""
                         },
                         enabled = connectionState == ShellConnectionState.CONNECTED,
@@ -685,7 +661,7 @@ fun ProxmoxShellScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Send,
-                            contentDescription = "Send Command",
+                            contentDescription = "Send",
                             modifier = Modifier.size(18.dp),
                             tint = Color(0xFF04130D)
                         )
@@ -707,7 +683,8 @@ private fun ShellQuickKeyChip(
             .clip(RoundedCornerShape(6.dp))
             .background(SurfaceVariantDark)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

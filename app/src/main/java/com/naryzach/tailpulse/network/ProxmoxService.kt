@@ -1,6 +1,5 @@
 package com.naryzach.tailpulse.network
 
-import com.naryzach.tailpulse.data.PveApiResponse
 import com.naryzach.tailpulse.data.PveAptUpdateItem
 import com.naryzach.tailpulse.data.PveAuthTicket
 import com.naryzach.tailpulse.data.PveClusterNodeItem
@@ -18,10 +17,12 @@ import com.naryzach.tailpulse.data.PveStorageItem
 import com.naryzach.tailpulse.data.PveTaskItem
 import com.naryzach.tailpulse.data.PveTermProxyResponse
 import com.naryzach.tailpulse.data.ServerNode
+import com.naryzach.tailpulse.data.addressAndPort
 import com.naryzach.tailpulse.data.parseGuestConfigMetadata
 import com.naryzach.tailpulse.data.parseLxcInterfacesToIps
 import com.naryzach.tailpulse.data.parseQemuAgentInterfacesToIps
 import com.naryzach.tailpulse.data.sanitizeProxmoxToken
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,11 +31,16 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import okhttp3.FormBody
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 
 class ProxmoxService {
@@ -44,159 +50,117 @@ class ProxmoxService {
         coerceInputValues = true
     }
 
-    private fun buildAuthHeader(server: ServerNode): String {
+    // --- Asking ---
+
+    private fun request(server: ServerNode, path: String) =
+        Request.Builder().url("https://${server.addressAndPort}/api2/json$path")
+
+    private fun Request.Builder.withToken(server: ServerNode): Request.Builder {
         val (user, secret) = sanitizeProxmoxToken(server.tokenUser, server.tokenSecret)
-        return "PVEAPIToken=$user=$secret"
+        return header("Authorization", "PVEAPIToken=${headerSafe(user)}=${headerSafe(secret)}")
     }
 
-    private fun getBaseUrl(server: ServerNode): String {
-        val host = server.host.trim().removePrefix("https://").removePrefix("http://")
-        return "https://$host:${server.port}/api2/json"
-    }
-
-    private fun getWsBaseUrl(server: ServerNode): String {
-        val host = server.host.trim().removePrefix("https://").removePrefix("http://")
-        return "wss://$host:${server.port}/api2/json"
-    }
-
-    private fun formatError(code: Int, rawBody: String, fallbackMsg: String): String {
-        val bodyLower = rawBody.lowercase()
-        return when {
-            code == 403 || bodyLower.contains("permission check") -> {
-                "HTTP 403: Permission check failed. In Proxmox VE (Datacenter → API Tokens), re-create token with 'Privilege Separation' UNCHECKED, or grant Administrator role on '/'."
+    /** Sends the request and gives the "data" of the answer to [read]. Every failure comes back as a [ServerException]. */
+    private suspend fun <T> send(server: ServerNode, build: () -> Request.Builder, read: (JsonElement) -> T): Result<T> =
+        withContext(Dispatchers.IO) {
+            try {
+                NetworkClientFactory.getClient(server.allowSelfSignedSsl).newCall(build().build()).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw proxmoxError(response.code, response.message, body)
+                    Result.success(read(json.parseToJsonElement(body).jsonObject["data"] ?: JsonNull))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(explain(e, server))
             }
-            code == 401 || bodyLower.contains("authentication failed") -> {
-                "HTTP 401: Unauthorized. Verify your Token ID (e.g. root@pam!tailpulse) and Secret UUID."
-            }
-            code == 404 || bodyLower.contains("no such node") -> {
-                "HTTP 404: Node name not found on Proxmox cluster."
-            }
-            rawBody.isNotBlank() -> "HTTP $code: $rawBody"
-            else -> "HTTP $code: $fallbackMsg"
         }
-    }
 
-    suspend fun getClusterNodes(server: ServerNode): Result<List<PveClusterNodeItem>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val url = "${getBaseUrl(server)}/nodes"
-            val request = Request.Builder()
-                .url(url)
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
+    private suspend inline fun <reified T> get(server: ServerNode, path: String): Result<T> =
+        send(server, { request(server, path).withToken(server) }) { json.decodeFromJsonElement<T>(it) }
 
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception(formatError(response.code, body, response.message)))
-                }
-                val parsed = json.decodeFromString<PveApiResponse<List<PveClusterNodeItem>>>(body)
-                Result.success(parsed.data)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+    /** An entry that cannot be read is left out. It does not hide the others. */
+    private suspend inline fun <reified T> getList(server: ServerNode, path: String): Result<List<T>> =
+        send(server, { request(server, path).withToken(server) }) { data ->
+            (data as? JsonArray).orEmpty().mapNotNull { runCatching { json.decodeFromJsonElement<T>(it) }.getOrNull() }
         }
-    }
 
-    suspend fun getNodeStatusWithResolvedName(server: ServerNode): Result<Pair<PveNodeStatus, String>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            var targetNode = server.pveNodeName.ifBlank { "pve" }
-            var url = "${getBaseUrl(server)}/nodes/$targetNode/status"
-
-            var request = Request.Builder()
-                .url(url)
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-
-            var response = client.newCall(request).execute()
-            var body = response.body?.string().orEmpty()
-
-            // If node name wasn't found (e.g. default 'pve' doesn't match), query cluster nodes list
-            if (response.code == 404 || body.contains("no such node", ignoreCase = true)) {
-                response.close()
-                val nodesRes = getClusterNodes(server)
-                val firstNode = nodesRes.getOrNull()?.firstOrNull()?.node
-                if (!firstNode.isNullOrBlank()) {
-                    targetNode = firstNode
-                    url = "${getBaseUrl(server)}/nodes/$targetNode/status"
-                    request = Request.Builder()
-                        .url(url)
-                        .addHeader("Authorization", buildAuthHeader(server))
-                        .get()
-                        .build()
-                    response = client.newCall(request).execute()
-                    body = response.body?.string().orEmpty()
-                }
-            }
-
-            response.use { resp ->
-                if (!resp.isSuccessful) {
-                    return@withContext Result.failure(Exception(formatError(resp.code, body, resp.message)))
-                }
-                if (body.isBlank()) return@withContext Result.failure(Exception("Empty response body from Proxmox"))
-                val parsed = json.decodeFromString<PveApiResponse<PveNodeStatus>>(body)
-                Result.success(Pair(parsed.data, targetNode))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+    /** Proxmox explains errors in the status line, and newer versions also in the answer. */
+    private fun proxmoxError(code: Int, reason: String, body: String): ServerException {
+        val answer = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+        val details = (answer?.get("errors") as? JsonObject)?.map { (name, text) -> "$name: ${(text as? JsonPrimitive)?.contentOrNull}" }.orEmpty()
+        val message = (answer?.get("message") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().ifBlank { reason.trim() }
+        val why = (listOf(message) + details).filter { it.isNotBlank() }.joinToString(" ")
+        val text = when (code) {
+            401 -> "Proxmox did not accept the token${why.inBrackets()}. Check the token ID (such as root@pam!tailpulse) and the secret."
+            403 -> "Proxmox does not allow this (HTTP 403)${why.inBrackets()}."
+            else -> "Proxmox answered with an error (HTTP $code)${why.inBrackets()}."
         }
+        return ServerException(text, code)
     }
 
-    suspend fun getNodeStatus(server: ServerNode): Result<PveNodeStatus> {
-        return getNodeStatusWithResolvedName(server).map { it.first }
+    private fun String.inBrackets() = if (isBlank()) "" else ": ${trimEnd('.')}"
+
+    // --- The node ---
+
+    suspend fun getClusterNodes(server: ServerNode): Result<List<PveClusterNodeItem>> = getList(server, "/nodes")
+
+    suspend fun getClusterStatus(server: ServerNode): Result<List<PveClusterStatusItem>> = getList(server, "/cluster/status")
+
+    /**
+     * The status of the node that was set up, and its name. If there is no node with that name, this is the node that
+     * answers on this address. It is never just any node of a cluster, because reboot and shutdown go to it as well.
+     * [knownName] is the name that was found the last time.
+     */
+    suspend fun getNodeStatusWithResolvedName(server: ServerNode, knownName: String? = null): Result<Pair<PveNodeStatus, String>> {
+        suspend fun status(node: String) = get<PveNodeStatus>(server, "/nodes/$node/status").map { it to node }
+
+        val wanted = knownName.orEmpty().ifBlank { server.pveNodeName.trim() }.ifBlank { "pve" }
+        val first = status(wanted)
+        val code = (first.exceptionOrNull() as? ServerException)?.code
+        if (code == null || code == 401 || code == 403) return first
+
+        val nodes = getClusterNodes(server).getOrNull().orEmpty().map { it.node }.filter { it.isNotBlank() }
+        if (nodes.isEmpty() || wanted in nodes) return first
+        val answering = nodes.singleOrNull()
+            ?: getClusterStatus(server).getOrNull()?.firstOrNull { it.type == "node" && it.local == 1 }?.name?.takeIf { it in nodes }
+            ?: return Result.failure(
+                ServerException("There is no node named \"$wanted\". This cluster has: ${nodes.sorted().joinToString(", ")}.", code)
+            )
+        return status(answering)
     }
 
-    suspend fun getGuests(
-        server: ServerNode,
-        nodeNameOverride: String? = null
-    ): Result<List<PveGuestItem>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val targetNode = nodeNameOverride?.ifBlank { null } ?: server.pveNodeName.ifBlank { "pve" }
-            val qemuUrl = "${getBaseUrl(server)}/nodes/$targetNode/qemu"
-            val lxcUrl = "${getBaseUrl(server)}/nodes/$targetNode/lxc"
+    suspend fun getStoragePools(server: ServerNode, nodeName: String): Result<List<PveStorageItem>> =
+        getList(server, "/nodes/$nodeName/storage")
 
-            val guests = mutableListOf<PveGuestItem>()
-
-            // Fetch VMs
-            val qemuRequest = Request.Builder()
-                .url(qemuUrl)
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-            client.newCall(qemuRequest).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (response.isSuccessful && body.isNotBlank()) {
-                    try {
-                        val parsed = json.decodeFromString<PveApiResponse<List<PveGuestItem>>>(body)
-                        parsed.data.forEach { it.isLxc = false; guests.add(it) }
-                    } catch (_: Exception) {}
-                }
-            }
-
-            // Fetch Containers
-            val lxcRequest = Request.Builder()
-                .url(lxcUrl)
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-            client.newCall(lxcRequest).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (response.isSuccessful && body.isNotBlank()) {
-                    try {
-                        val parsed = json.decodeFromString<PveApiResponse<List<PveGuestItem>>>(body)
-                        parsed.data.forEach { it.isLxc = true; guests.add(it) }
-                    } catch (_: Exception) {}
-                }
-            }
-
-            Result.success(guests.sortedBy { it.vmid })
-        } catch (e: Exception) {
-            Result.failure(e)
+    suspend fun getNodeNetwork(server: ServerNode, nodeName: String): Result<List<PveNetworkInterface>> =
+        getList<PveNetworkInterface>(server, "/nodes/$nodeName/network").map { list ->
+            list.sortedWith(compareByDescending<PveNetworkInterface> { it.cidr.isNotBlank() || it.address.isNotBlank() }.thenBy { it.iface })
         }
+
+    suspend fun getNodeDisks(server: ServerNode, nodeName: String): Result<List<PveDiskItem>> =
+        getList<PveDiskItem>(server, "/nodes/$nodeName/disks/list").map { list ->
+            list.sortedWith(compareByDescending<PveDiskItem> { it.size }.thenBy { it.devpath })
+        }
+
+    suspend fun getNodeServices(server: ServerNode, nodeName: String): Result<List<PveServiceItem>> =
+        getList<PveServiceItem>(server, "/nodes/$nodeName/services").map { list -> list.sortedBy { it.service.ifBlank { it.name } } }
+
+    suspend fun getNodeTasks(server: ServerNode, nodeName: String, limit: Int = 15): Result<List<PveTaskItem>> =
+        getList<PveTaskItem>(server, "/nodes/$nodeName/tasks?limit=$limit").map { list -> list.sortedByDescending { it.starttime } }
+
+    suspend fun getAptUpdates(server: ServerNode, nodeName: String): Result<List<PveAptUpdateItem>> =
+        getList(server, "/nodes/$nodeName/apt/update")
+
+    // --- Virtual machines and containers ---
+
+    /** Fails if one of the two lists fails, so that a lost connection does not look like deleted machines. */
+    suspend fun getGuests(server: ServerNode, nodeName: String): Result<List<PveGuestItem>> {
+        val vms = getList<PveGuestItem>(server, "/nodes/$nodeName/qemu").getOrElse { return Result.failure(it) }
+        val containers = getList<PveGuestItem>(server, "/nodes/$nodeName/lxc").getOrElse { return Result.failure(it) }
+        vms.forEach { it.isLxc = false }
+        containers.forEach { it.isLxc = true }
+        return Result.success((vms + containers).sortedBy { it.vmid })
     }
 
     suspend fun getAllGuestsNetworkInfo(
@@ -206,428 +170,90 @@ class ProxmoxService {
     ): Map<String, PveGuestNetworkInfo> = coroutineScope {
         val semaphore = Semaphore(6)
         guests.map { guest ->
-            async(Dispatchers.IO) {
-                semaphore.withPermit {
-                    guest.guestKey to getGuestNetworkInfo(server, nodeName, guest)
-                }
-            }
+            async { semaphore.withPermit { guest.guestKey to getGuestNetworkInfo(server, nodeName, guest) } }
         }.awaitAll().toMap()
     }
 
-    suspend fun getGuestNetworkInfo(
-        server: ServerNode,
-        nodeName: String,
-        guest: PveGuestItem
-    ): PveGuestNetworkInfo = withContext(Dispatchers.IO) {
-        val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-        val authHeader = buildAuthHeader(server)
-        val baseUrl = getBaseUrl(server)
-        val guestType = if (guest.isLxc) "lxc" else "qemu"
-        val isRunning = guest.status.equals("running", ignoreCase = true)
+    suspend fun getGuestNetworkInfo(server: ServerNode, nodeName: String, guest: PveGuestItem): PveGuestNetworkInfo {
+        val path = "/nodes/$nodeName/${if (guest.isLxc) "lxc" else "qemu"}/${guest.vmid}"
+        val config = parseGuestConfigMetadata(get<JsonObject>(server, "$path/config").getOrNull(), guest.isLxc)
+        if (!guest.status.equals("running", ignoreCase = true)) return config
 
-        // 1. Fetch static config for bridge, MAC, static IP fallback, ostype, onboot, agent
-        var configInfo = PveGuestNetworkInfo()
-        try {
-            val configReq = Request.Builder()
-                .url("$baseUrl/nodes/$nodeName/$guestType/${guest.vmid}/config")
-                .addHeader("Authorization", authHeader)
-                .get()
-                .build()
-            client.newCall(configReq).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful && body.isNotBlank()) {
-                    val parsed = json.decodeFromString<PveApiResponse<JsonObject>>(body)
-                    configInfo = parseGuestConfigMetadata(parsed.data, guest.isLxc)
-                }
-            }
-        } catch (_: Exception) {}
-
-        // 2. If running, query live IP interfaces
-        if (!isRunning) {
-            return@withContext configInfo
-        }
-
-        var liveIps = emptyList<com.naryzach.tailpulse.data.PveGuestIpAddress>()
-        var liveMac = ""
-        var agentResponded: Boolean? = configInfo.hasGuestAgent
-
-        if (guest.isLxc) {
-            try {
-                val ifReq = Request.Builder()
-                    .url("$baseUrl/nodes/$nodeName/lxc/${guest.vmid}/interfaces")
-                    .addHeader("Authorization", authHeader)
-                    .get()
-                    .build()
-                client.newCall(ifReq).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    if (resp.isSuccessful && body.isNotBlank()) {
-                        val parsed = json.decodeFromString<PveApiResponse<List<PveLxcInterfaceItem>>>(body)
-                        val (ips, mac) = parseLxcInterfacesToIps(parsed.data)
-                        liveIps = ips
-                        liveMac = mac
-                    }
-                }
-            } catch (_: Exception) {}
+        val (liveIps, liveMac) = if (guest.isLxc) {
+            parseLxcInterfacesToIps(getList<PveLxcInterfaceItem>(server, "$path/interfaces").getOrDefault(emptyList()))
         } else {
-            try {
-                val agentReq = Request.Builder()
-                    .url("$baseUrl/nodes/$nodeName/qemu/${guest.vmid}/agent/network-get-interfaces")
-                    .addHeader("Authorization", authHeader)
-                    .get()
-                    .build()
-                client.newCall(agentReq).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    if (resp.isSuccessful && body.isNotBlank()) {
-                        val parsed = json.decodeFromString<PveApiResponse<PveQemuAgentInterfacesWrapper>>(body)
-                        val (ips, mac) = parseQemuAgentInterfacesToIps(parsed.data.result)
-                        liveIps = ips
-                        liveMac = mac
-                        agentResponded = true
-                    } else {
-                        agentResponded = false
-                    }
-                }
-            } catch (_: Exception) {
-                agentResponded = false
-            }
+            val answer = get<PveQemuAgentInterfacesWrapper>(server, "$path/agent/network-get-interfaces").getOrNull()
+                ?: return config.copy(hasGuestAgent = false)
+            parseQemuAgentInterfacesToIps(answer.result)
         }
-
-        // Merge live IPs first, then any static config IPs not already present
-        val seen = mutableSetOf<String>()
-        val mergedIps = buildList {
-            for (ip in liveIps) {
-                if (seen.add(ip.address)) add(ip)
-            }
-            for (ip in configInfo.ips) {
-                if (seen.add(ip.address)) add(ip)
-            }
-        }
-
-        configInfo.copy(
-            ips = mergedIps,
-            macAddress = liveMac.ifBlank { configInfo.macAddress },
-            hasGuestAgent = if (guest.isLxc) null else agentResponded
+        return config.copy(
+            ips = (liveIps + config.ips).distinctBy { it.address },
+            macAddress = liveMac.ifBlank { config.macAddress },
+            hasGuestAgent = if (guest.isLxc) null else true
         )
     }
 
-    suspend fun getStoragePools(
-        server: ServerNode,
-        nodeNameOverride: String? = null
-    ): Result<List<PveStorageItem>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val targetNode = nodeNameOverride?.ifBlank { null } ?: server.pveNodeName.ifBlank { "pve" }
-            val url = "${getBaseUrl(server)}/nodes/$targetNode/storage"
-            val request = Request.Builder()
-                .url(url)
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception(formatError(response.code, body, response.message)))
-                }
-                val parsed = json.decodeFromString<PveApiResponse<List<PveStorageItem>>>(body)
-                Result.success(parsed.data)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun getNodeNetwork(
-        server: ServerNode,
-        nodeName: String
-    ): Result<List<PveNetworkInterface>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val request = Request.Builder()
-                .url("${getBaseUrl(server)}/nodes/$nodeName/network")
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception(formatError(response.code, body, response.message)))
-                }
-                val parsed = json.decodeFromString<PveApiResponse<List<PveNetworkInterface>>>(body)
-                Result.success(parsed.data.sortedWith(compareByDescending<PveNetworkInterface> { it.cidr.isNotBlank() || it.address.isNotBlank() }.thenBy { it.iface }))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun getNodeDisks(
-        server: ServerNode,
-        nodeName: String
-    ): Result<List<PveDiskItem>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val request = Request.Builder()
-                .url("${getBaseUrl(server)}/nodes/$nodeName/disks/list")
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception(formatError(response.code, body, response.message)))
-                }
-                val parsed = json.decodeFromString<PveApiResponse<List<PveDiskItem>>>(body)
-                Result.success(parsed.data.sortedWith(compareByDescending<PveDiskItem> { it.size }.thenBy { it.devpath }))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun getNodeServices(
-        server: ServerNode,
-        nodeName: String
-    ): Result<List<PveServiceItem>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val request = Request.Builder()
-                .url("${getBaseUrl(server)}/nodes/$nodeName/services")
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception(formatError(response.code, body, response.message)))
-                }
-                val parsed = json.decodeFromString<PveApiResponse<List<PveServiceItem>>>(body)
-                Result.success(parsed.data.sortedBy { it.service.ifBlank { it.name } })
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun getNodeTasks(
-        server: ServerNode,
-        nodeName: String,
-        limit: Int = 15
-    ): Result<List<PveTaskItem>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val request = Request.Builder()
-                .url("${getBaseUrl(server)}/nodes/$nodeName/tasks?limit=$limit")
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception(formatError(response.code, body, response.message)))
-                }
-                val parsed = json.decodeFromString<PveApiResponse<List<PveTaskItem>>>(body)
-                Result.success(parsed.data.sortedByDescending { it.starttime })
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun getClusterStatus(server: ServerNode): Result<List<PveClusterStatusItem>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val request = Request.Builder()
-                .url("${getBaseUrl(server)}/cluster/status")
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception(formatError(response.code, body, response.message)))
-                }
-                val parsed = json.decodeFromString<PveApiResponse<List<PveClusterStatusItem>>>(body)
-                Result.success(parsed.data)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun getAptUpdates(
-        server: ServerNode,
-        nodeName: String
-    ): Result<List<PveAptUpdateItem>> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val request = Request.Builder()
-                .url("${getBaseUrl(server)}/nodes/$nodeName/apt/update")
-                .addHeader("Authorization", buildAuthHeader(server))
-                .get()
-                .build()
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(Exception(formatError(response.code, body, response.message)))
-                }
-                val parsed = json.decodeFromString<PveApiResponse<List<PveAptUpdateItem>>>(body)
-                Result.success(parsed.data)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
+    /** Proxmox answers as soon as it has started the task, not when it is done. */
     suspend fun executeGuestAction(
         server: ServerNode,
+        nodeName: String,
         vmid: Int,
         isLxc: Boolean,
-        action: String, // start, stop, shutdown, reboot
-        nodeNameOverride: String? = null
-    ): Result<Boolean> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val targetNode = nodeNameOverride?.ifBlank { null } ?: server.pveNodeName.ifBlank { "pve" }
-            val guestType = if (isLxc) "lxc" else "qemu"
-            val url = "${getBaseUrl(server)}/nodes/$targetNode/$guestType/$vmid/status/$action"
+        action: String // start, stop, shutdown, reboot
+    ): Result<Unit> = post(server, "/nodes/$nodeName/${if (isLxc) "lxc" else "qemu"}/$vmid/status/$action")
 
-            val body = "".toRequestBody("application/x-www-form-urlencoded".toMediaType())
-            val request = Request.Builder()
-                .url(url)
-                .addHeader("Authorization", buildAuthHeader(server))
-                .post(body)
-                .build()
+    suspend fun executeNodePowerAction(server: ServerNode, nodeName: String, command: String): Result<Unit> =
+        post(server, "/nodes/$nodeName/status", "command" to command)
 
-            client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) Result.success(true)
-                else {
-                    val errBody = response.body?.string().orEmpty()
-                    Result.failure(Exception(formatError(response.code, errBody, "Action $action failed")))
-                }
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    private suspend fun post(server: ServerNode, path: String, vararg fields: Pair<String, String>): Result<Unit> =
+        send(server, { request(server, path).withToken(server).post(form(*fields)) }) { }
 
-    suspend fun executeNodePowerAction(
-        server: ServerNode,
-        nodeName: String,
-        command: String // reboot or shutdown
-    ): Result<Boolean> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val url = "${getBaseUrl(server)}/nodes/$nodeName/status"
-            val formBody = FormBody.Builder()
-                .add("command", command)
-                .build()
-            val request = Request.Builder()
-                .url(url)
-                .addHeader("Authorization", buildAuthHeader(server))
-                .post(formBody)
-                .build()
+    private fun form(vararg fields: Pair<String, String>) =
+        FormBody.Builder().apply { fields.forEach { (name, value) -> add(name, value) } }.build()
 
-            client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) Result.success(true)
-                else {
-                    val errBody = response.body?.string().orEmpty()
-                    Result.failure(Exception(formatError(response.code, errBody, "Node $command failed")))
-                }
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    // --- Terminal ---
 
     /**
-     * Authenticates a Proxmox user (e.g. root@pam) via /access/ticket to obtain a
-     * PVEAuthCookie ticket and CSRFPreventionToken required for native termproxy WebSocket shells.
+     * Signs in with a password, as the terminal needs it. Accounts with two-step sign-in need a second request, in which
+     * the code takes the place of the password.
      */
-    suspend fun createAuthTicket(
-        server: ServerNode,
-        username: String,
-        password: String,
-        otp: String? = null
-    ): Result<PveAuthTicket> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val normalizedUser = if (username.contains("@")) username.trim() else "${username.trim().ifBlank { "root" }}@pam"
-            val formBuilder = FormBody.Builder()
-                .add("username", normalizedUser)
-                .add("password", password)
-            if (!otp.isNullOrBlank()) {
-                formBuilder.add("otp", otp.trim())
-            }
+    suspend fun createAuthTicket(server: ServerNode, username: String, password: String, otp: String? = null): Result<PveAuthTicket> {
+        suspend fun ask(vararg fields: Pair<String, String>) =
+            send(server, { request(server, "/access/ticket").post(form(*fields)) }) { json.decodeFromJsonElement<PveAuthTicket>(it) }
 
-            val request = Request.Builder()
-                .url("${getBaseUrl(server)}/access/ticket")
-                .post(formBuilder.build())
-                .build()
+        fun refused(e: Throwable, text: String) =
+            Result.failure<PveAuthTicket>(if ((e as? ServerException)?.code == 401) ServerException(text, 401) else e)
 
-            client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        Exception(
-                            if (response.code == 401) "Authentication failed. Check your Proxmox username (e.g. root@pam) and password."
-                            else formatError(response.code, body, response.message)
-                        )
-                    )
-                }
-                val parsed = json.decodeFromString<PveApiResponse<PveAuthTicket>>(body)
-                if (parsed.data.needTfa == 1 && parsed.data.ticket.isBlank()) {
-                    return@withContext Result.failure(Exception("Two-Factor Authentication (2FA/OTP) code required."))
-                }
-                Result.success(parsed.data)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+        val user = username.trim().ifBlank { "root" }.let { if ("@" in it) it else "$it@pam" }
+        val first = ask("username" to user, "password" to password)
+            .getOrElse { return refused(it, "Proxmox did not accept this username and password. The username looks like root@pam.") }
+        if (first.needTfa == 0 && !first.ticket.startsWith("PVE:!tfa!")) return Result.success(first)
+
+        val code = otp.orEmpty().filterNot { it.isWhitespace() }
+        if (code.isEmpty()) {
+            return Result.failure(ServerException("This account uses two-step sign-in. Enter the code from your authenticator app."))
         }
+        return Result.success(
+            ask("username" to user, "tfa-challenge" to first.ticket, "password" to "totp:$code")
+                .getOrElse { return refused(it, "Proxmox did not accept the code. Wait for the next one and try again.") }
+        )
     }
 
-    /**
-     * Requests a Proxmox xterm.js terminal proxy session (port + vncticket) for a node, LXC, or VM.
-     */
-    suspend fun createTermProxy(
-        server: ServerNode,
-        authTicket: PveAuthTicket,
-        target: PveShellTarget
-    ): Result<PveTermProxyResponse> = withContext(Dispatchers.IO) {
-        try {
-            val client = NetworkClientFactory.getClient(server.allowSelfSignedSsl)
-            val path = when (target) {
-                is PveShellTarget.HostNode -> "/nodes/${target.nodeName}/termproxy"
-                is PveShellTarget.LxcContainer -> "/nodes/${target.nodeName}/lxc/${target.vmid}/termproxy"
-                is PveShellTarget.QemuVm -> "/nodes/${target.nodeName}/qemu/${target.vmid}/termproxy"
-            }
-
-            val body = "".toRequestBody("application/x-www-form-urlencoded".toMediaType())
-            val request = Request.Builder()
-                .url("${getBaseUrl(server)}$path")
-                .addHeader("Cookie", "PVEAuthCookie=${authTicket.ticket}")
-                .addHeader("CSRFPreventionToken", authTicket.csrfToken)
-                .post(body)
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                val respBody = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        Exception(
-                            if (target is PveShellTarget.QemuVm && response.code == 500) {
-                                "VM serial console unavailable. Add a Serial Port (serial0) to this VM in Proxmox Hardware settings to use terminal mode."
-                            } else {
-                                formatError(response.code, respBody, "Failed to start termproxy")
-                            }
-                        )
-                    )
-                }
-                val parsed = json.decodeFromString<PveApiResponse<PveTermProxyResponse>>(respBody)
-                Result.success(parsed.data)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+    /** Asks Proxmox to open a terminal on a node, container or virtual machine. */
+    suspend fun createTermProxy(server: ServerNode, authTicket: PveAuthTicket, target: PveShellTarget): Result<PveTermProxyResponse> {
+        val answer = send(server, {
+            request(server, "${target.path}/termproxy")
+                .header("Cookie", "PVEAuthCookie=${authTicket.ticket}")
+                .header("CSRFPreventionToken", authTicket.csrfToken)
+                .post(form())
+        }) { json.decodeFromJsonElement<PveTermProxyResponse>(it) }
+        val code = (answer.exceptionOrNull() as? ServerException)?.code
+        return when {
+            code == 401 -> Result.failure(ServerException("The sign-in has expired. Sign in again.", code))
+            code == 500 && target is PveShellTarget.QemuVm -> Result.failure(
+                ServerException("This VM has no serial console. In Proxmox, add a serial port (serial0) under Hardware to use it from here.", code)
+            )
+            else -> answer
         }
     }
 
@@ -637,18 +263,17 @@ class ProxmoxService {
         target: PveShellTarget,
         proxy: PveTermProxyResponse
     ): Request {
-        val path = when (target) {
-            is PveShellTarget.HostNode -> "/nodes/${target.nodeName}/vncwebsocket"
-            is PveShellTarget.LxcContainer -> "/nodes/${target.nodeName}/lxc/${target.vmid}/vncwebsocket"
-            is PveShellTarget.QemuVm -> "/nodes/${target.nodeName}/qemu/${target.vmid}/vncwebsocket"
-        }
-        val encodedTicket = URLEncoder.encode(proxy.ticket, "UTF-8")
-        val wsUrl = "${getWsBaseUrl(server)}$path?port=${proxy.portString}&vncticket=$encodedTicket"
-
-        return Request.Builder()
-            .url(wsUrl)
-            .addHeader("Cookie", "PVEAuthCookie=${authTicket.ticket}")
-            .addHeader("Sec-WebSocket-Protocol", "binary")
+        val ticket = URLEncoder.encode(proxy.ticket, "UTF-8")
+        return request(server, "${target.path}/vncwebsocket?port=${proxy.portString}&vncticket=$ticket")
+            .header("Cookie", "PVEAuthCookie=${authTicket.ticket}")
+            .header("Sec-WebSocket-Protocol", "binary")
             .build()
     }
+
+    private val PveShellTarget.path: String
+        get() = when (this) {
+            is PveShellTarget.HostNode -> "/nodes/$nodeName"
+            is PveShellTarget.LxcContainer -> "/nodes/$nodeName/lxc/$vmid"
+            is PveShellTarget.QemuVm -> "/nodes/$nodeName/qemu/$vmid"
+        }
 }

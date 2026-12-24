@@ -12,7 +12,7 @@ enum class ServerType {
 
 enum class ConnectionMode {
     PROXMOX_API, // Proxmox VE REST API over HTTPS:8006
-    DIRECT_SSH,   // Pure native SSH over port 22
+    DIRECT_SSH,   // Only checks that the SSH port answers. The app cannot sign in over SSH.
     PULSE_AGENT   // Micro-agent over HTTP:9190
 }
 
@@ -28,7 +28,7 @@ data class ServerNode(
     val id: String,
     val name: String,
     val type: ServerType,
-    val host: String, // e.g. "100.64.0.124" or MagicDNS hostname
+    val host: String, // Tailscale address or name
     val port: Int = 8006,
     val connectionMode: ConnectionMode = ConnectionMode.PROXMOX_API,
     val authType: AuthType = AuthType.PROXMOX_TOKEN,
@@ -37,7 +37,7 @@ data class ServerNode(
     val tokenUser: String = "root@pam!tailpulse",
     val tokenSecret: String = "",
     val pvePassword: String = "", // Optional PAM/PVE password for native WebSocket shell (termproxy)
-    // SSH credentials (for Proxmox, Mac, Linux)
+    // Asked for by older versions, but never used
     val sshUser: String = "root",
     val sshPort: Int = 22,
     val sshPrivateKey: String = "",

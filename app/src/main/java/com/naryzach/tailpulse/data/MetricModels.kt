@@ -48,16 +48,35 @@ data class PulseMetrics(
     val swapTotalBytes: Long = 0,
     val swapUsedBytes: Long = 0,
     val temperatures: List<ThermalSensor> = emptyList(),
+    val thermalState: String = "", // Macs only: "normal", or "limited" when slowed down by heat
     val partitions: List<StoragePartition> = emptyList(),
     val networkRxBytesSec: Long = 0,
     val networkTxBytesSec: Long = 0
 )
 
+enum class ServerState {
+    /** Not asked yet. */
+    CHECKING,
+    ONLINE,
+    /** The computer is on, but does not give its numbers. */
+    NO_DATA,
+    OFFLINE
+}
+
+val ServerHealthSnapshot?.state: ServerState
+    get() = when {
+        this == null -> ServerState.CHECKING
+        !isOnline -> ServerState.OFFLINE
+        errorMessage != null -> ServerState.NO_DATA
+        else -> ServerState.ONLINE
+    }
+
 data class ServerHealthSnapshot(
     val serverId: String,
     val isOnline: Boolean,
     val pingMs: Long = 0,
-    val lastUpdated: Long = System.currentTimeMillis(),
+    /** When the numbers below were measured. They stay when the server cannot be reached later. */
+    val metricsAt: Long? = null,
     val cpuPercent: Float = 0f,
     val ramPercent: Float = 0f,
     val ramUsedBytes: Long = 0,
@@ -67,7 +86,8 @@ data class ServerHealthSnapshot(
     val primaryStorageUsedBytes: Long = 0,
     val primaryStorageTotalBytes: Long = 0,
     val primaryStorageFreeBytes: Long = 0,
-    val avgTempCelsius: Float? = null,
+    /** The hottest sensor */
+    val maxTempCelsius: Float? = null,
     val guestCountRunning: Int = 0,
     val guestCountTotal: Int = 0,
     val errorMessage: String? = null,

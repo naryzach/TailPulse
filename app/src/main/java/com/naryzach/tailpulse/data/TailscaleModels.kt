@@ -1,6 +1,7 @@
 package com.naryzach.tailpulse.data
 
 import kotlinx.serialization.Serializable
+import java.time.Instant
 
 @Serializable
 data class TailscaleDevicesResponse(
@@ -16,13 +17,25 @@ data class TailscaleDevice(
     val addresses: List<String> = emptyList(),
     val clientVersion: String = "",
     val lastSeen: String = "",
-    val online: Boolean = false
+    val connectedToControl: Boolean? = null
 ) {
+    val isOnline: Boolean
+        get() = connectedToControl ?: runCatching { Instant.parse(lastSeen) }.getOrNull()?.isAfter(Instant.now().minusSeconds(300)) ?: false
+
     val tailscaleIpv4: String
         get() = addresses.firstOrNull { it.startsWith("100.") } ?: addresses.firstOrNull() ?: ""
 
     val cleanName: String
         get() = hostname.ifBlank { name.split(".").firstOrNull() ?: "Device" }
+
+    /** The agent runs on computers only. */
+    val isComputer: Boolean
+        get() = listOf("android", "ios", "tvos").none { os.equals(it, ignoreCase = true) }
+
+    fun isAmong(servers: List<ServerNode>): Boolean {
+        val names = (addresses + hostname + name + name.substringBefore('.')).filter { it.isNotBlank() }
+        return servers.any { server -> names.any { it.equals(server.address, ignoreCase = true) } }
+    }
 
     val inferredServerType: ServerType
         get() = when {
