@@ -172,8 +172,8 @@ class ScreensTest {
                 val text = input.text.text
                 val broken = (0 until layout.lineCount).map { layout.getLineEnd(it) }.any { end ->
                     // Addresses and the like may be longer than a line.
-                    val word = text.take(end).takeLastWhile(Char::isLetterOrDigit) + text.drop(end).takeWhile(Char::isLetterOrDigit)
-                    end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit() && word.length < 16
+                    val word = text.take(end).takeLastWhile { !it.isWhitespace() } + text.drop(end).takeWhile { !it.isWhitespace() }
+                    end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit() && word.length < 24
                 }
                 text.takeIf { broken || layout.size.height > node.size.height + 2 }
             }
