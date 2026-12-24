@@ -1804,6 +1804,7 @@ fun ProxmoxAdvancedTab(
                     ) {
                         OutlinedButton(
                             onClick = { pendingNodePower = "reboot" },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp)
                         ) {
@@ -1818,6 +1819,7 @@ fun ProxmoxAdvancedTab(
                         }
                         OutlinedButton(
                             onClick = { pendingNodePower = "shutdown" },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp)
                         ) {

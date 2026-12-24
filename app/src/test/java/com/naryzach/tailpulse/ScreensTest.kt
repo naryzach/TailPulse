@@ -262,7 +262,7 @@ class ScreensTest {
         proxmox.terminal.write(
             "ls -la /etc/pve\r\ntotal 5\r\ndrwxr-xr-x  2 root www-data    0 Jan  1  1970 \u001b[01;34m.\u001b[0m\r\n-rw-r-----  1 root www-data  451 Mar 10 08:15 authkey.pub\r\nroot@pve:~# ".toByteArray()
         )
-        waitFor("authkey.pub")
+        waitFor("Mar 10")
         picture("$look-23-terminal")
         back()
         waitFor("Open on pve") // the same tab as before

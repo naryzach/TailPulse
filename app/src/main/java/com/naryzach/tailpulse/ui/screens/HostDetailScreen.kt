@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,7 +77,7 @@ import com.naryzach.tailpulse.ui.theme.TextMuted
 import com.naryzach.tailpulse.ui.theme.TextPrimary
 import com.naryzach.tailpulse.ui.theme.TextSecondary
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HostDetailScreen(
     server: ServerNode,
@@ -247,17 +249,17 @@ fun HostDetailScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Fact("Hostname", metrics?.hostname?.ifBlank { null } ?: server.host, TextPrimary, Modifier.weight(1.2f))
+                            Fact("Hostname", metrics?.hostname?.ifBlank { null } ?: server.host, TextPrimary)
                             if (!metrics?.loadAverage.isNullOrEmpty()) {
                                 val load = metrics?.loadAverage.orEmpty().joinToString(" ") { String.format("%.2f", it) }
-                                Fact("Load average", load, themeColor, Modifier.weight(1f))
+                                Fact("Load average", load, themeColor)
                             }
                             if ((metrics?.uptimeSeconds ?: 0) > 0) {
-                                Fact("Uptime", formatUptimeShort(metrics?.uptimeSeconds ?: 0), TextPrimary, Modifier.weight(0.7f))
+                                Fact("Uptime", formatUptimeShort(metrics?.uptimeSeconds ?: 0), TextPrimary)
                             }
                         }
                     }
@@ -526,8 +528,8 @@ fun HostDetailScreen(
 }
 
 @Composable
-private fun Fact(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
+private fun Fact(label: String, value: String, color: Color) {
+    Column {
         Text(text = label, fontSize = 11.sp, color = TextSecondary)
         Spacer(modifier = Modifier.height(2.dp))
         Text(text = value, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace, color = color)
