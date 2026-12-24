@@ -165,17 +165,21 @@ class ScreensTest {
             .filter { SemanticsActions.SetText !in it.config }
             .mapNotNull { node ->
                 val input = mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }
-                    .firstOrNull()?.layoutInput?.takeIf { it.overflow != TextOverflow.Ellipsis } ?: return@mapNotNull null
+                    .firstOrNull()?.layoutInput ?: return@mapNotNull null
+                val mayEndInDots = input.overflow == TextOverflow.Ellipsis
                 // The layout that Compose hands out here was made for more room than the text got, so it is made again.
                 val layout = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
-                    .measure(input.text, input.style, constraints = Constraints(maxWidth = node.size.width + 1))
+                    .measure(
+                        input.text, input.style, overflow = input.overflow, maxLines = if (mayEndInDots) input.maxLines else Int.MAX_VALUE,
+                        constraints = Constraints(maxWidth = node.size.width + 1)
+                    )
                 val text = input.text.text
-                val broken = (0 until layout.lineCount).map { layout.getLineEnd(it) }.any { end ->
+                val broken = (0 until layout.lineCount - 1).map { layout.getLineEnd(it) }.any { end ->
                     // Addresses and the like may be longer than a line.
                     val word = text.take(end).takeLastWhile { !it.isWhitespace() } + text.drop(end).takeWhile { !it.isWhitespace() }
                     end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit() && word.length < 24
                 }
-                text.takeIf { broken || layout.size.height > node.size.height + 2 }
+                text.takeIf { broken || !mayEndInDots && layout.size.height > node.size.height + 2 }
             }
 
     private fun picture(name: String) {
