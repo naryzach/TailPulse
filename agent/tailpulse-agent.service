@@ -4,11 +4,15 @@ After=network.target
 
 [Service]
 Type=simple
-User=root
+# Reading how the computer is doing needs no special rights.
+User=nobody
+NoNewPrivileges=yes
 ExecStart=/usr/bin/python3 /usr/local/bin/pulse_agent.py
 Restart=always
 RestartSec=3
 Environment=PULSE_PORT=9190
+# To answer on the tailnet only, put this computer's Tailscale address here:
+#Environment=PULSE_BIND=100.64.0.10
 
 [Install]
 WantedBy=multi-user.target

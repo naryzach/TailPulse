@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -31,7 +32,6 @@ import com.naryzach.tailpulse.ui.theme.PrimaryBlue
 import com.naryzach.tailpulse.ui.theme.SecondaryTeal
 import com.naryzach.tailpulse.ui.theme.SurfaceDark
 import com.naryzach.tailpulse.ui.theme.SurfaceVariantDark
-import com.naryzach.tailpulse.ui.theme.TextMuted
 import com.naryzach.tailpulse.ui.theme.TextPrimary
 import com.naryzach.tailpulse.ui.theme.TextSecondary
 
@@ -42,10 +42,11 @@ fun MetricGaugeCard(
     percentage: Float?,
     icon: ImageVector,
     subtitle: String = "",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    color: Color? = null
 ) {
     val progress = ((percentage ?: 0f) / 100f).coerceIn(0f, 1f)
-    val gaugeColor = when {
+    val gaugeColor = color ?: when {
         percentage == null -> PrimaryBlue
         percentage >= 85f -> AccentRed
         percentage >= 65f -> AccentYellow
@@ -83,9 +84,7 @@ fun MetricGaugeCard(
                         text = title,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = TextSecondary
                     )
                 }
 
@@ -95,9 +94,7 @@ fun MetricGaugeCard(
                     lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = TextPrimary
                 )
 
                 if (subtitle.isNotBlank()) {
@@ -106,8 +103,8 @@ fun MetricGaugeCard(
                         text = subtitle,
                         fontSize = 10.sp,
                         lineHeight = 14.sp,
-                        color = TextMuted,
-                        maxLines = 1,
+                        color = TextSecondary,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

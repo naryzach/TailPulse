@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,23 +13,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopMac
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import com.naryzach.tailpulse.data.sanitizeProxmoxToken
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,9 +31,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -48,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,8 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -65,692 +56,363 @@ import com.naryzach.tailpulse.data.AuthType
 import com.naryzach.tailpulse.data.ConnectionMode
 import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerType
+import com.naryzach.tailpulse.data.address
+import com.naryzach.tailpulse.data.parseHostAddress
+import com.naryzach.tailpulse.data.parsePort
+import com.naryzach.tailpulse.data.sanitizeProxmoxToken
+import com.naryzach.tailpulse.ui.AgentSetup
+import com.naryzach.tailpulse.ui.components.FormField
 import com.naryzach.tailpulse.ui.theme.AccentOrange
 import com.naryzach.tailpulse.ui.theme.AccentPurple
 import com.naryzach.tailpulse.ui.theme.AccentRed
+import com.naryzach.tailpulse.ui.theme.AccentYellow
 import com.naryzach.tailpulse.ui.theme.BgDark
-import com.naryzach.tailpulse.ui.theme.BorderDark
 import com.naryzach.tailpulse.ui.theme.PrimaryBlue
 import com.naryzach.tailpulse.ui.theme.SecondaryTeal
 import com.naryzach.tailpulse.ui.theme.SurfaceDark
 import com.naryzach.tailpulse.ui.theme.SurfaceVariantDark
-import com.naryzach.tailpulse.ui.theme.TextMuted
 import com.naryzach.tailpulse.ui.theme.TextPrimary
 import com.naryzach.tailpulse.ui.theme.TextSecondary
-import java.util.UUID
 
+private val ConnectionMode.defaultPort: Int
+    get() = when (this) {
+        ConnectionMode.PROXMOX_API -> 8006
+        ConnectionMode.DIRECT_SSH -> 22
+        ConnectionMode.PULSE_AGENT -> AgentSetup.DEFAULT_PORT
+    }
+
+/**
+ * Adds a server, or changes the saved [server]. A new one can start with a [suggestion].
+ *
+ * What was typed survives when Android closes the app in the background, for example while a token is copied from
+ * another app. Passwords and tokens are not kept that way: a saved server then starts with its saved ones again.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddEditServerDialog(
-    initialServer: ServerNode? = null,
+    server: ServerNode?,
+    suggestion: ServerNode?,
+    otherServers: List<ServerNode>,
     onDismiss: () -> Unit,
     onSave: (ServerNode) -> Unit,
-    onDelete: ((ServerNode) -> Unit)? = null
+    onDelete: (ServerNode) -> Unit
 ) {
+    val initial = server ?: suggestion ?: ServerNode(id = "", name = "", type = ServerType.PROXMOX, host = "")
+
+    var name by rememberSaveable { mutableStateOf(initial.name) }
+    var host by rememberSaveable { mutableStateOf(initial.host) }
+    var type by rememberSaveable { mutableStateOf(initial.type) }
+    var mode by rememberSaveable { mutableStateOf(initial.connectionMode) }
+    var port by rememberSaveable { mutableStateOf(initial.port.toString()) }
+    var nodeName by rememberSaveable { mutableStateOf(initial.pveNodeName) }
+    var tokenUser by rememberSaveable { mutableStateOf(initial.tokenUser) }
+    var tokenSecret by remember { mutableStateOf(initial.tokenSecret) }
+    var password by remember { mutableStateOf(initial.pvePassword) }
+    var allowSelfSigned by rememberSaveable { mutableStateOf(initial.allowSelfSignedSsl) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf(initialServer?.name ?: "") }
-    var host by remember { mutableStateOf(initialServer?.host ?: "") }
-    var serverType by remember { mutableStateOf(initialServer?.type ?: ServerType.PROXMOX) }
-    var connectionMode by remember { mutableStateOf(initialServer?.connectionMode ?: ConnectionMode.PROXMOX_API) }
-    var authType by remember { mutableStateOf(initialServer?.authType ?: AuthType.PROXMOX_TOKEN) }
 
-    var portText by remember {
-        mutableStateOf(
-            initialServer?.port?.toString() ?: when (serverType) {
-                ServerType.PROXMOX -> if (connectionMode == ConnectionMode.DIRECT_SSH) "22" else "8006"
-                ServerType.WINDOWS -> if (connectionMode == ConnectionMode.DIRECT_SSH) "22" else "9190"
-                ServerType.MACOS, ServerType.LINUX -> if (connectionMode == ConnectionMode.DIRECT_SSH) "22" else "9190"
-                ServerType.GENERIC_HOST -> "9190"
-            }
+    val parsedHost = parseHostAddress(host)
+    // An address such as pve:8007 brings its port along.
+    val parsedPort = parsedHost?.port ?: parsePort(port)
+    val twin = otherServers.find { it.address.equals(parsedHost?.host, ignoreCase = true) && it.port == parsedPort }
+
+    fun connectBy(newMode: ConnectionMode) {
+        if (mode != newMode) {
+            mode = newMode
+            port = newMode.defaultPort.toString()
+        }
+    }
+
+    fun save() {
+        val address = parsedHost ?: return
+        val isProxmoxApi = mode == ConnectionMode.PROXMOX_API
+        val (user, secret) = if (isProxmoxApi) sanitizeProxmoxToken(tokenUser, tokenSecret) else tokenUser to tokenSecret
+        onSave(
+            initial.copy(
+                name = name.trim().ifBlank { address.host },
+                type = type,
+                host = address.host,
+                port = parsedPort ?: return,
+                connectionMode = mode,
+                authType = if (isProxmoxApi) AuthType.PROXMOX_TOKEN else AuthType.NONE,
+                pveNodeName = nodeName.trim().ifBlank { "pve" },
+                tokenUser = user,
+                tokenSecret = secret,
+                pvePassword = password,
+                sshPrivateKey = "",
+                sshPassword = "",
+                allowSelfSignedSsl = allowSelfSigned
+            )
         )
     }
 
-    // Proxmox REST API fields
-    var pveNodeName by remember { mutableStateOf(initialServer?.pveNodeName ?: "pve") }
-    var tokenUser by remember { mutableStateOf(initialServer?.tokenUser ?: "root@pam!tailpulse") }
-    var tokenSecret by remember { mutableStateOf(initialServer?.tokenSecret ?: "") }
-    var pvePassword by remember { mutableStateOf(initialServer?.pvePassword ?: "") }
-    var showPvePassword by remember { mutableStateOf(false) }
-
-    // SSH fields
-    var sshUser by remember {
-        mutableStateOf(
-            initialServer?.sshUser?.ifBlank {
-                if (serverType == ServerType.PROXMOX) "root" else "user"
-            } ?: if (serverType == ServerType.PROXMOX) "root" else "user"
-        )
+    val (typeIcon, typeColor) = when (type) {
+        ServerType.PROXMOX -> Icons.Default.Dns to AccentOrange
+        ServerType.WINDOWS -> Icons.Default.Computer to PrimaryBlue
+        ServerType.MACOS -> Icons.Default.LaptopMac to AccentPurple
+        else -> Icons.Default.Terminal to SecondaryTeal
     }
-    var sshPortText by remember { mutableStateOf(initialServer?.sshPort?.toString() ?: "22") }
-    var sshPrivateKey by remember { mutableStateOf(initialServer?.sshPrivateKey ?: "") }
-    var sshPassword by remember { mutableStateOf(initialServer?.sshPassword ?: "") }
-    var showPassword by remember { mutableStateOf(false) }
-
-    var allowSelfSignedSsl by remember { mutableStateOf(initialServer?.allowSelfSignedSsl ?: true) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = SurfaceDark,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(22.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                // Dialog Title
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                ) {
+        Surface(shape = RoundedCornerShape(20.dp), color = SurfaceDark, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(22.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 16.dp)) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                when (serverType) {
-                                    ServerType.PROXMOX -> AccentOrange.copy(alpha = 0.2f)
-                                    ServerType.WINDOWS -> PrimaryBlue.copy(alpha = 0.2f)
-                                    ServerType.MACOS -> AccentPurple.copy(alpha = 0.2f)
-                                    else -> SecondaryTeal.copy(alpha = 0.2f)
-                                }
-                            ),
+                            .background(typeColor.copy(alpha = 0.2f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = when (serverType) {
-                                ServerType.PROXMOX -> Icons.Default.Dns
-                                ServerType.WINDOWS -> Icons.Default.Computer
-                                ServerType.MACOS -> Icons.Default.LaptopMac
-                                else -> Icons.Default.Terminal
-                            },
-                            contentDescription = null,
-                            tint = when (serverType) {
-                                ServerType.PROXMOX -> AccentOrange
-                                ServerType.WINDOWS -> PrimaryBlue
-                                ServerType.MACOS -> AccentPurple
-                                else -> SecondaryTeal
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Icon(imageVector = typeIcon, contentDescription = null, tint = typeColor, modifier = Modifier.size(20.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = if (initialServer == null) "Configure Node" else "Edit Node",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = if (host.isNotBlank()) host else "Set host and authentication credentials",
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = TextSecondary
-                        )
+                    Text(
+                        text = if (server == null) "Add server" else "Edit server",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                }
+
+                Label("SYSTEM")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                ) {
+                    @Composable
+                    fun TypeChip(chipType: ServerType, label: String, color: Color) = Chip(label, type == chipType, color) {
+                        type = chipType
+                        if (chipType == ServerType.PROXMOX) {
+                            connectBy(ConnectionMode.PROXMOX_API)
+                        } else if (mode == ConnectionMode.PROXMOX_API) {
+                            connectBy(ConnectionMode.PULSE_AGENT)
+                        }
                     }
+                    TypeChip(ServerType.PROXMOX, "Proxmox VE", AccentOrange)
+                    TypeChip(ServerType.WINDOWS, "Windows", PrimaryBlue)
+                    TypeChip(ServerType.MACOS, "macOS", AccentPurple)
+                    TypeChip(ServerType.LINUX, "Linux", SecondaryTeal)
                 }
 
-                // 1. Device Type Selector
-                Text(
-                    text = "TARGET SYSTEM",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                FormField(label = "Name", value = name, onValueChange = { name = it }, placeholder = "My server")
+                Spacer(modifier = Modifier.height(8.dp))
+                FormField(
+                    label = "Tailscale IP or name",
+                    value = host,
+                    onValueChange = { host = it },
+                    placeholder = "100.64.0.10",
+                    error = if (host.isNotBlank() && parsedHost == null) "This is not an IP address or a computer name." else null,
+                    hint = twin?.let { "\"${it.name}\" has the same address." },
+                    keyboardType = KeyboardType.Uri
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Spacer(modifier = Modifier.height(8.dp))
+                FormField(
+                    label = "Port",
+                    value = parsedHost?.port?.toString() ?: port,
+                    onValueChange = {
+                        host = parsedHost?.takeIf { address -> address.port != null }?.host ?: host
+                        port = it
+                    },
+                    error = if (parsedPort == null) "A number from 1 to 65535" else null,
+                    keyboardType = KeyboardType.Number
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Label("CONNECTION")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 ) {
-                    FilterChip(
-                        selected = serverType == ServerType.PROXMOX,
-                        onClick = {
-                            serverType = ServerType.PROXMOX
-                            connectionMode = ConnectionMode.PROXMOX_API
-                            authType = AuthType.PROXMOX_TOKEN
-                            portText = "8006"
-                            if (name.isBlank()) name = "Proxmox PVE"
-                        },
-                        label = { Text("Proxmox VE", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AccentOrange.copy(alpha = 0.25f),
-                            selectedLabelColor = AccentOrange
-                        )
-                    )
-                    FilterChip(
-                        selected = serverType == ServerType.WINDOWS,
-                        onClick = {
-                            serverType = ServerType.WINDOWS
-                            connectionMode = ConnectionMode.PULSE_AGENT
-                            authType = AuthType.NONE
-                            portText = "9190"
-                            if (name.isBlank()) name = "Windows PC"
-                        },
-                        label = { Text("Windows", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryBlue.copy(alpha = 0.25f),
-                            selectedLabelColor = PrimaryBlue
-                        )
-                    )
-                    FilterChip(
-                        selected = serverType == ServerType.MACOS,
-                        onClick = {
-                            serverType = ServerType.MACOS
-                            connectionMode = ConnectionMode.PULSE_AGENT
-                            authType = AuthType.NONE
-                            portText = "9190"
-                            if (name.isBlank()) name = "Mac Workstation"
-                        },
-                        label = { Text("macOS", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AccentPurple.copy(alpha = 0.25f),
-                            selectedLabelColor = AccentPurple
-                        )
-                    )
-                    FilterChip(
-                        selected = serverType == ServerType.LINUX,
-                        onClick = {
-                            serverType = ServerType.LINUX
-                            connectionMode = ConnectionMode.PULSE_AGENT
-                            authType = AuthType.NONE
-                            portText = "9190"
-                            if (name.isBlank()) name = "Linux Host"
-                        },
-                        label = { Text("Linux", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = SecondaryTeal.copy(alpha = 0.25f),
-                            selectedLabelColor = SecondaryTeal
-                        )
-                    )
+                    if (type == ServerType.PROXMOX) {
+                        Chip("Proxmox API", mode == ConnectionMode.PROXMOX_API, AccentOrange) { connectBy(ConnectionMode.PROXMOX_API) }
+                    } else {
+                        Chip("TailPulse agent", mode == ConnectionMode.PULSE_AGENT, SecondaryTeal) { connectBy(ConnectionMode.PULSE_AGENT) }
+                    }
+                    Chip("Reachable or not", mode == ConnectionMode.DIRECT_SSH, PrimaryBlue) { connectBy(ConnectionMode.DIRECT_SSH) }
                 }
 
-                // 2. Host and Name
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Display Name") },
-                    placeholder = { Text("e.g. Proxmox PVE Node") },
-                    singleLine = true,
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryBlue,
-                        unfocusedBorderColor = BorderDark,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceVariantDark)
                 ) {
-                    OutlinedTextField(
-                        value = host,
-                        onValueChange = { host = it },
-                        label = { Text("Tailscale IP / Hostname") },
-                        placeholder = { Text("100.64.0.124") },
-                        singleLine = true,
-                        modifier = Modifier.weight(2f),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PrimaryBlue,
-                            unfocusedBorderColor = BorderDark,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        )
-                    )
-                    OutlinedTextField(
-                        value = portText,
-                        onValueChange = { portText = it },
-                        label = { Text("Port") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PrimaryBlue,
-                            unfocusedBorderColor = BorderDark,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        )
-                    )
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        when (mode) {
+                            ConnectionMode.PROXMOX_API -> {
+                                FormField(
+                                    label = "Node name",
+                                    value = nodeName,
+                                    onValueChange = { nodeName = it },
+                                    placeholder = "pve",
+                                    accent = AccentOrange
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                FormField(
+                                    label = "Token ID",
+                                    value = tokenUser,
+                                    onValueChange = { input ->
+                                        if ("=" in input) {
+                                            val (user, secret) = sanitizeProxmoxToken(input, tokenSecret)
+                                            tokenUser = user
+                                            if (secret.isNotBlank()) tokenSecret = secret
+                                        } else {
+                                            tokenUser = input
+                                        }
+                                    },
+                                    placeholder = "root@pam!tailpulse",
+                                    accent = AccentOrange
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                FormField(
+                                    label = "Token secret",
+                                    value = tokenSecret,
+                                    onValueChange = { input ->
+                                        if ("=" in input) {
+                                            val (user, secret) = sanitizeProxmoxToken(tokenUser, input)
+                                            tokenUser = user
+                                            tokenSecret = secret
+                                        } else {
+                                            tokenSecret = input
+                                        }
+                                    },
+                                    accent = AccentOrange,
+                                    isSecret = true
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                FormField(
+                                    label = "Password (optional)",
+                                    value = password,
+                                    onValueChange = { password = it },
+                                    hint = "Only for the terminal. It does not work with a token.",
+                                    accent = AccentOrange,
+                                    isSecret = true
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Note(
+                                    "In Proxmox, create the token under Datacenter → Permissions → API Tokens, and turn off " +
+                                            "\"Privilege Separation\". With it, the token may not read anything."
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text(text = "Allow self-signed certificate", fontSize = 13.sp, color = TextPrimary)
+                                        Text(
+                                            text = "Proxmox has one unless you replaced it.",
+                                            fontSize = 11.sp,
+                                            lineHeight = 15.sp,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                    Switch(
+                                        checked = allowSelfSigned,
+                                        onCheckedChange = { allowSelfSigned = it },
+                                        colors = SwitchDefaults.colors(checkedTrackColor = AccentOrange)
+                                    )
+                                }
+                            }
+
+                            ConnectionMode.PULSE_AGENT -> Note(
+                                "The agent is a small program on the other computer. After saving, open the server to see how to start it."
+                            )
+
+                            ConnectionMode.DIRECT_SSH -> {
+                                Note("Checks whether the computer answers on the port above. 22 is SSH. There are no CPU, memory or disk numbers.")
+                                if (initial.sshPrivateKey.isNotEmpty() || initial.sshPassword.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = "An older version stored an SSH key or password here, but never used it. It is removed when you save.",
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        color = AccentYellow
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
-
-                // 3. Connection & Protocol Selection
-                Text(
-                    text = "CONNECTION & AUTHENTICATION",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (serverType == ServerType.PROXMOX) {
-                        FilterChip(
-                            selected = connectionMode == ConnectionMode.PROXMOX_API,
-                            onClick = {
-                                connectionMode = ConnectionMode.PROXMOX_API
-                                portText = "8006"
-                                authType = AuthType.PROXMOX_TOKEN
-                            },
-                            label = { Text("PVE API (Port 8006)", fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AccentOrange.copy(alpha = 0.25f),
-                                selectedLabelColor = AccentOrange
-                            )
-                        )
-                    } else {
-                        FilterChip(
-                            selected = connectionMode == ConnectionMode.PULSE_AGENT,
-                            onClick = {
-                                connectionMode = ConnectionMode.PULSE_AGENT
-                                portText = "9190"
-                                authType = AuthType.NONE
-                            },
-                            label = { Text("Micro-Agent (9190)", fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SecondaryTeal.copy(alpha = 0.25f),
-                                selectedLabelColor = SecondaryTeal
-                            )
-                        )
-                    }
-
-                    FilterChip(
-                        selected = connectionMode == ConnectionMode.DIRECT_SSH,
-                        onClick = {
-                            connectionMode = ConnectionMode.DIRECT_SSH
-                            portText = "22"
-                            if (authType != AuthType.SSH_KEY && authType != AuthType.SSH_PASSWORD) {
-                                authType = AuthType.SSH_KEY
-                            }
-                        },
-                        label = { Text("Direct SSH (Port 22)", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryBlue.copy(alpha = 0.25f),
-                            selectedLabelColor = PrimaryBlue
-                        )
-                    )
-                }
-
-                // Conditional Credential Fields based on mode:
-                if (connectionMode == ConnectionMode.PROXMOX_API) {
-                    // Proxmox REST API Credential Card
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceVariantDark)
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = ::save,
+                        enabled = parsedHost != null && parsedPort != null,
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                text = "Proxmox REST API Token (Zero Installs)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AccentOrange,
-                                modifier = Modifier.padding(bottom = 10.dp)
-                            )
-
-                            OutlinedTextField(
-                                value = pveNodeName,
-                                onValueChange = { pveNodeName = it },
-                                label = { Text("Node Name") },
-                                placeholder = { Text("pve") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = AccentOrange,
-                                    unfocusedBorderColor = BorderDark,
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary
-                                )
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = tokenUser,
-                                onValueChange = { input ->
-                                    if (input.contains("=") || input.contains("PVEAPIToken")) {
-                                        val (u, s) = sanitizeProxmoxToken(input, tokenSecret)
-                                        tokenUser = u
-                                        if (s.isNotBlank()) tokenSecret = s
-                                    } else {
-                                        tokenUser = input
-                                    }
-                                },
-                                label = { Text("Token ID") },
-                                placeholder = { Text("root@pam!tailpulse") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = AccentOrange,
-                                    unfocusedBorderColor = BorderDark,
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary
-                                )
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = tokenSecret,
-                                onValueChange = { input ->
-                                    if (input.contains("=") || input.contains("PVEAPIToken")) {
-                                        val (u, s) = sanitizeProxmoxToken(tokenUser, input)
-                                        tokenUser = u
-                                        tokenSecret = s
-                                    } else {
-                                        tokenSecret = input
-                                    }
-                                },
-                                label = { Text("Token Secret (UUID)") },
-                                placeholder = { Text("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = AccentOrange,
-                                    unfocusedBorderColor = BorderDark,
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary
-                                )
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = pvePassword,
-                                onValueChange = { pvePassword = it },
-                                label = { Text("PAM Password (Optional, for Shell)") },
-                                placeholder = { Text("Only needed for interactive Shell") },
-                                singleLine = true,
-                                visualTransformation = if (showPvePassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    IconButton(onClick = { showPvePassword = !showPvePassword }) {
-                                        Icon(
-                                            imageVector = if (showPvePassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                            contentDescription = null,
-                                            tint = TextSecondary
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = AccentOrange,
-                                    unfocusedBorderColor = BorderDark,
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary
-                                )
-                            )
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Card(
-                                shape = RoundedCornerShape(8.dp),
-                                colors = CardDefaults.cardColors(containerColor = BgDark),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Info,
-                                        contentDescription = null,
-                                        tint = AccentOrange,
-                                        modifier = Modifier.size(16.dp).padding(top = 1.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "CRITICAL PROXMOX SETTING:\nWhen creating the API token in Proxmox (Datacenter → Permissions → API Tokens → Add), make sure to UNCHECK the \"Privilege Separation\" checkbox. If left checked, the token has zero permissions and Proxmox returns 'permission check failed'.",
-                                        fontSize = 11.sp,
-                                        lineHeight = 16.sp,
-                                        color = TextSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else if (connectionMode == ConnectionMode.DIRECT_SSH) {
-                    // Direct SSH Credential Card
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceVariantDark)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Key,
-                                    contentDescription = null,
-                                    tint = PrimaryBlue,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "SSH Authentication for ${if (serverType == ServerType.PROXMOX) "Proxmox Node" else serverType.name}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = PrimaryBlue
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = sshUser,
-                                onValueChange = { sshUser = it },
-                                label = { Text("SSH Username") },
-                                placeholder = { Text("root") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = PrimaryBlue,
-                                    unfocusedBorderColor = BorderDark,
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary
-                                )
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // SSH Private Key multi-line
-                            OutlinedTextField(
-                                value = sshPrivateKey,
-                                onValueChange = { sshPrivateKey = it },
-                                label = { Text("SSH Private Key (OpenSSH / ed25519 / RSA)") },
-                                placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----") },
-                                minLines = 3,
-                                maxLines = 6,
-                                modifier = Modifier.fillMaxWidth(),
-                                textStyle = androidx.compose.ui.text.TextStyle(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    color = TextPrimary
-                                ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = PrimaryBlue,
-                                    unfocusedBorderColor = BorderDark,
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary
-                                )
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Optional SSH Password / Passphrase
-                            OutlinedTextField(
-                                value = sshPassword,
-                                onValueChange = { sshPassword = it },
-                                label = { Text("SSH Password / Passphrase (Optional)") },
-                                singleLine = true,
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    IconButton(onClick = { showPassword = !showPassword }) {
-                                        Icon(
-                                            imageVector = if (showPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                            contentDescription = null,
-                                            tint = TextSecondary
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = PrimaryBlue,
-                                    unfocusedBorderColor = BorderDark,
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary
-                                )
-                            )
-                        }
+                        Text("Save")
                     }
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Self-signed SSL Toggle
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "Allow Self-Signed SSL", fontSize = 13.sp, color = TextPrimary)
-                        Text(
-                            text = "Bypasses certificate checks for homelab HTTPS certs",
-                            fontSize = 11.sp,
-                            color = TextSecondary
-                        )
-                    }
-                    Switch(
-                        checked = allowSelfSignedSsl,
-                        onCheckedChange = { allowSelfSignedSsl = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = PrimaryBlue)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // Action Buttons
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                if (server != null) {
+                    TextButton(
+                        onClick = { showDeleteConfirm = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = AccentRed),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        TextButton(onClick = onDismiss) {
-                            Text("Cancel", color = TextSecondary)
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                val parsedPort = portText.toIntOrNull() ?: when (connectionMode) {
-                                    ConnectionMode.PROXMOX_API -> 8006
-                                    ConnectionMode.DIRECT_SSH -> 22
-                                    ConnectionMode.PULSE_AGENT -> 9190
-                                }
-                                val finalAuth = when (connectionMode) {
-                                    ConnectionMode.PROXMOX_API -> AuthType.PROXMOX_TOKEN
-                                    ConnectionMode.DIRECT_SSH -> if (sshPrivateKey.isNotBlank()) AuthType.SSH_KEY else AuthType.SSH_PASSWORD
-                                    ConnectionMode.PULSE_AGENT -> AuthType.NONE
-                                }
-
-                                val (sanitizedUser, sanitizedSecret) = if (connectionMode == ConnectionMode.PROXMOX_API) {
-                                    sanitizeProxmoxToken(tokenUser, tokenSecret)
-                                } else {
-                                    Pair(tokenUser.trim(), tokenSecret.trim())
-                                }
-
-                                val finalNode = (initialServer ?: ServerNode(
-                                    id = UUID.randomUUID().toString(),
-                                    name = name.ifBlank { host },
-                                    type = serverType,
-                                    host = host,
-                                    port = parsedPort
-                                )).copy(
-                                    name = name.ifBlank { host },
-                                    type = serverType,
-                                    host = host.trim(),
-                                    port = parsedPort,
-                                    connectionMode = connectionMode,
-                                    authType = finalAuth,
-                                    pveNodeName = pveNodeName.trim().ifBlank { "pve" },
-                                    tokenUser = sanitizedUser,
-                                    tokenSecret = sanitizedSecret,
-                                    pvePassword = pvePassword,
-                                    sshUser = sshUser.trim().ifBlank { "root" },
-                                    sshPort = sshPortText.toIntOrNull() ?: 22,
-                                    sshPrivateKey = sshPrivateKey.trim(),
-                                    sshPassword = sshPassword.trim(),
-                                    allowSelfSignedSsl = allowSelfSignedSsl
-                                )
-                                onSave(finalNode)
-                            },
-                            enabled = host.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
-                        ) {
-                            Text(if (initialServer != null) "Save Changes" else "Save Configuration")
-                        }
-                    }
-
-                    if (initialServer != null && onDelete != null) {
-                        TextButton(
-                            onClick = { showDeleteConfirm = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.textButtonColors(contentColor = AccentRed)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete Server",
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Delete Server Configuration")
-                        }
+                        Icon(imageVector = Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Delete server")
                     }
                 }
             }
         }
     }
 
-    if (showDeleteConfirm && initialServer != null && onDelete != null) {
+    if (showDeleteConfirm && server != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete Server") },
-            text = { Text("Are you sure you want to remove '${initialServer.name}' (${initialServer.host}) from TailPulse?") },
+            title = { Text("Delete ${server.name}?") },
+            text = { Text("TailPulse forgets its address and its passwords. Nothing changes on the server itself.") },
             confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDelete(initialServer)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentRed)
-                ) {
+                Button(onClick = { onDelete(server) }, colors = ButtonDefaults.buttonColors(containerColor = AccentRed)) {
                     Text("Delete")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        color = TextSecondary,
+        modifier = Modifier.padding(bottom = 4.dp)
+    )
+}
+
+@Composable
+private fun Chip(label: String, isSelected: Boolean, color: Color, onClick: () -> Unit) {
+    FilterChip(
+        selected = isSelected,
+        onClick = onClick,
+        label = { Text(label, fontSize = 12.sp) },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = color.copy(alpha = 0.25f),
+            selectedLabelColor = color
+        )
+    )
+}
+
+@Composable
+private fun Note(text: String) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(BgDark)
+            .padding(10.dp)
+    ) {
+        Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(text = text, fontSize = 12.sp, lineHeight = 17.sp, color = TextSecondary)
     }
 }

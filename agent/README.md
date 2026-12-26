@@ -1,57 +1,68 @@
 # TailPulse Micro-Agent
 
-An ultra-lightweight, zero-dependency system metrics micro-daemon for TailPulse.
+A single Python file that tells the TailPulse app how a computer is doing. It needs Python 3.8 or newer and nothing else.
 
-## Features
-- **Zero Third-Party Dependencies**: Runs directly on pure Python 3.8+ standard library (pre-installed on macOS and Linux).
-- **Sub-15MB RAM Footprint**: Idles at 0.0% CPU and consumes less than 15MB of RAM.
-- **Apple Silicon Native**: Reads M-series chip models, physical & logical core count, unified memory (wired/active/compressed), APFS storage pools, and thermal states.
-- **REST Endpoints**:
-  - `GET /metrics` -> Returns JSON system health metrics
-  - `GET /ping` -> Fast latency check
+- `GET /metrics`: CPU, memory, disks, temperatures and uptime as JSON
+- `GET /ping`: a short answer to check the connection
 
-## Quick Start (macOS / Linux)
+It measures only while the app is asking, so it uses no CPU time otherwise. Numbers that a computer does not give away
+are left out:
 
-### 1. Run Directly
+| | CPU | Single cores | Memory | Disks | Temperatures |
+|---|---|---|---|---|---|
+| Linux | yes | yes | yes | all real disks | if the computer has sensors |
+| Windows | yes | yes | yes | built in disks | no |
+| macOS | yes | with `pip install psutil` | yes, with wired and compressed | yes | only whether it slows down because of heat |
+
+`python3 pulse_agent.py --once` prints one measurement and ends.
+
+## Who can read it
+
+There is no password. By default the agent answers on every network the computer is connected to, so anyone on the same
+Wi-Fi can read the numbers above (not files or programs). To answer on the tailnet only, set `PULSE_BIND` to the
+computer's Tailscale address (`tailscale ip -4`). The port can be changed with `PULSE_PORT`.
+
+## Start it once
+
 ```bash
 python3 pulse_agent.py
 ```
 
-### 2. Run as a Background Daemon on macOS (Automatic on Login)
-```bash
-# Copy launchd plist to user LaunchAgents directory
-cp org.tailpulse.agent.plist ~/Library/LaunchAgents/
+## macOS: start it at every login
 
-# Load and start daemon
+```bash
+cd agent
+sed "s|PATH_TO_AGENT|$PWD|" org.tailpulse.agent.plist > ~/Library/LaunchAgents/org.tailpulse.agent.plist
 launchctl load ~/Library/LaunchAgents/org.tailpulse.agent.plist
 ```
 
-To stop:
+To stop it:
+
 ```bash
 launchctl unload ~/Library/LaunchAgents/org.tailpulse.agent.plist
 ```
 
-### 3. Run on Linux (systemd service)
+## Linux: run it as a service
+
 ```bash
-# Copy agent to /usr/local/bin
-sudo cp pulse_agent.py /usr/local/bin/pulse_agent
-sudo chmod +x /usr/local/bin/pulse_agent
-
-# Create systemd unit
-sudo tee /etc/systemd/system/pulse-agent.service <<EOF
-[Unit]
-Description=TailPulse Micro-Agent
-After=network.target
-
-[Service]
-ExecStart=/usr/bin/python3 /usr/local/bin/pulse_agent
-Restart=always
-User=nobody
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
+sudo cp agent/pulse_agent.py /usr/local/bin/
+sudo cp agent/tailpulse-agent.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now pulse-agent
+sudo systemctl enable --now tailpulse-agent
+```
+
+## Windows
+
+Allow the port once, in PowerShell as administrator:
+
+```powershell
+New-NetFirewallRule -DisplayName "TailPulse Agent" -Direction Inbound -LocalPort 9190 -Protocol TCP -Action Allow
+```
+
+Then start `pythonw pulse_agent.py`, for example from the Task Scheduler at logon.
+
+## Tests
+
+```bash
+python3 -m unittest discover agent
 ```

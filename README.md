@@ -13,27 +13,24 @@ Built with Jetpack Compose, Material 3, and Kotlin Coroutines.
   - **Zero installation on Proxmox**: Uses Proxmox's built-in API tokens.
   - Node overview: Total CPU load, 1/5/15m load averages, RAM allocation, Swap, RootFS storage, Kernel & PVE version, Uptime.
   - **Cockpit-Level Guest Management**: Full list of all QEMU VMs and LXC Containers with live vCPU utilization, memory allocation, root disk, and quick actions (Start, Shutdown, Reboot, Stop).
-  - Storage pool allocation breakdown (`local`, `local-zfs`, `lvm-thin`, etc.).
+  - Storage pools, disks with their health, services, tasks, updates, and a terminal.
   - Support for homelab self-signed SSL certificates.
 
-- **Mac Workstation & Server Monitoring**:
-  - Native Apple Silicon (M-series) and Intel support.
-  - CPU model and core breakdown (e.g. 10 cores on Apple M4).
-  - Per-core real-time utilization grid.
-  - macOS Unified Memory architecture breakdown: Wired (kernel), Active, Compressed, and Free RAM.
-  - APFS container and storage volume utilization.
-  - Thermal pressure status and SoC temperatures.
+- **Mac, Linux and Windows**:
+  - CPU model, load and number of cores. Per-core use on Linux and Windows, and on a Mac after `pip install psutil`.
+  - Memory, on a Mac split into wired and compressed, and swap.
+  - Disks and volumes.
+  - Temperatures on Linux. A Mac only tells whether it is slowed down by heat. Windows tells neither.
 
 - **Tailnet Fleet Overview ("Any Other Computer That's Online")**:
   - Live grid/list of all nodes on your Tailscale network.
   - Real-time online/offline status indicators with ping latency (ms).
   - Summary cards showing CPU %, RAM %, and storage for every host.
-  - Quick server switcher and search.
 
 - **Minimalist Installation Philosophy**:
   - **Proxmox**: **0 installs** (Built-in HTTPS REST API + API Token).
-  - **Mac (Option A)**: **0 installs** (Built-in macOS Remote Login / SSH).
-  - **Mac / Linux (Option B)**: **Micro-Agent (`pulse_agent.py`)** — A single-file, zero-dependency Python script using pure Python standard library (< 15MB RAM, 0.0% idle CPU).
+  - **Mac / Linux / Windows**: **Micro-Agent (`pulse_agent.py`)**, a single Python file without dependencies.
+  - **Anything else**: TailPulse can check whether a port answers, for example 22 (SSH). It shows no numbers then.
 
 ---
 
@@ -48,40 +45,25 @@ Proxmox natively runs an enterprise-grade REST API server on port 8006.
 3. Click **Add**:
    - **User**: `root@pam` (or your dedicated user)
    - **Token ID**: `tailpulse`
-   - Uncheck **Privilege Separation** (or assign `PVEAuditor` role)
+   - Uncheck **Privilege Separation** (or give the token a role of its own: `PVEAuditor` to look, `Administrator` to start and stop as well)
 4. Copy the generated **Token Secret (UUID)**.
 5. In the TailPulse Android app:
    - Add Server → Select **Proxmox**
-   - Host: Proxmox Tailscale IP (e.g., `100.64.0.124` or `pve.your-tailnet.ts.net`)
+   - Host: Proxmox Tailscale IP (e.g., `100.64.0.10` or `pve.example.ts.net`)
    - Port: `8006`
    - Node Name: `pve`
    - Token ID: `root@pam!tailpulse`
    - Token Secret: *(Paste UUID)*
    - Enable *Allow Self-Signed SSL*
 
-### 2. Mac (Ultra-Lightweight Micro-Agent)
-
-To stream Apple Silicon SoC thermals, per-core utilization, APFS storage, and memory pressure:
+### 2. Mac, Linux and Windows (Micro-Agent)
 
 ```bash
-# Run standalone
 python3 agent/pulse_agent.py
 ```
 
-To run as an automatic background daemon on macOS:
-```bash
-cp agent/org.tailpulse.agent.plist ~/Library/LaunchAgents/
-launchctl load ~/Library/LaunchAgents/org.tailpulse.agent.plist
-```
-
-### 3. Linux Nodes (Docker, Raspberry Pi, Debian)
-
-Run the same single-file Python agent or install it as a systemd service:
-
-```bash
-sudo cp agent/pulse_agent.py /usr/local/bin/pulse_agent
-sudo python3 /usr/local/bin/pulse_agent
-```
+The [README of the agent](agent/README.md) explains how to start it together with the computer (launchd, systemd or the
+Task Scheduler), and how to let only your tailnet reach it. The agent has no password.
 
 ---
 
@@ -91,5 +73,5 @@ sudo python3 /usr/local/bin/pulse_agent
 - **Architecture**: MVVM with Kotlin Flow & StateFlow.
 - **Networking**: OkHttp 4.12.0 with custom trust manager for homelab SSL certificates.
 - **Data Serialization**: Kotlinx Serialization JSON.
-- **Local Persistence**: Jetpack DataStore Preferences for encrypted host credentials.
+- **Local Persistence**: Jetpack DataStore Preferences. Tokens and passwords are encrypted with a key in the Android Keystore.
 - **Build System**: Gradle 9.6.0 + Android Gradle Plugin 9.4.1 targeting Android 16 (API 36).

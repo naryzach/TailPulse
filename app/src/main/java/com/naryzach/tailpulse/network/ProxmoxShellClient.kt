@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -27,7 +29,6 @@ import okio.ByteString
 
 enum class ShellConnectionState {
     IDLE,
-    AUTHENTICATING,
     CONNECTING,
     CONNECTED,
     DISCONNECTED,
@@ -48,186 +49,186 @@ class ProxmoxShellClient(
     private val _terminalOutput = MutableStateFlow(AnnotatedString(""))
     val terminalOutput: StateFlow<AnnotatedString> = _terminalOutput.asStateFlow()
 
-    private val _rawPlainText = MutableStateFlow("")
-    val rawPlainText: StateFlow<String> = _rawPlainText.asStateFlow()
-
-    private var webSocket: WebSocket? = null
-    private var keepAliveJob: Job? = null
-    private var handshakeComplete = false
+    /** Guards everything below. The connection reports from threads of its own. */
+    private val lock = Any()
     private val terminalBuffer = AnsiTerminalBuffer(maxLines = 450)
-    private val bufferLock = Any()
+    private var session: Session? = null
+    private var publishing: Job? = null
+    private var cols = 80
+    private var rows = 24
 
-    fun connectWithTicket(
-        server: ServerNode,
-        authTicket: PveAuthTicket,
-        target: PveShellTarget,
-        cols: Int = 80,
-        rows: Int = 28
-    ) {
-        disconnectInternal(resetOutput = false)
-        _errorMessage.value = null
-        _state.value = ShellConnectionState.CONNECTING
-
+    fun connectWithTicket(server: ServerNode, authTicket: PveAuthTicket, target: PveShellTarget) {
+        val session = Session()
+        synchronized(lock) {
+            this.session?.close()
+            this.session = session
+            _errorMessage.value = null
+            _state.value = ShellConnectionState.CONNECTING
+        }
         scope.launch {
-            val proxyRes = proxmoxService.createTermProxy(server, authTicket, target)
-            if (proxyRes.isFailure) {
-                val err = proxyRes.exceptionOrNull()?.localizedMessage ?: "Failed to create terminal proxy"
-                _errorMessage.value = err
-                _state.value = ShellConnectionState.ERROR
+            val proxy = proxmoxService.createTermProxy(server, authTicket, target).getOrElse {
+                session.end(it.message ?: "Proxmox did not open a terminal.")
                 return@launch
             }
-
-            val proxy = proxyRes.getOrThrow()
-            val wsRequest = proxmoxService.buildTermWebSocketRequest(server, authTicket, target, proxy)
-            val wsClient = NetworkClientFactory.getWebSocketClient(server.allowSelfSignedSsl)
-
-            handshakeComplete = false
-            val handshakeUser = proxy.user.ifBlank { authTicket.username }
-            val handshakePayload = "$handshakeUser:${proxy.ticket}\n"
-
-            webSocket = wsClient.newWebSocket(wsRequest, object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
-                    // Proxmox termproxy requires "user:ticket\n" as first message
-                    webSocket.send(handshakePayload)
-                }
-
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    handleIncomingData(webSocket, text, cols, rows)
-                }
-
-                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    val decoded = bytes.utf8()
-                    handleIncomingData(webSocket, decoded, cols, rows)
-                }
-
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    webSocket.close(1000, null)
-                    stopKeepAlive()
-                    if (_state.value != ShellConnectionState.ERROR) {
-                        _state.value = ShellConnectionState.DISCONNECTED
-                    }
-                }
-
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    stopKeepAlive()
-                    if (_state.value != ShellConnectionState.ERROR) {
-                        _state.value = ShellConnectionState.DISCONNECTED
-                    }
-                }
-
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    stopKeepAlive()
-                    val respInfo = response?.let { " (HTTP ${it.code})" }.orEmpty()
-                    _errorMessage.value = "${t.localizedMessage ?: "WebSocket connection failed"}$respInfo"
-                    _state.value = ShellConnectionState.ERROR
-                }
-            })
+            session.open(
+                client = NetworkClientFactory.getWebSocketClient(server.allowSelfSignedSsl),
+                request = proxmoxService.buildTermWebSocketRequest(server, authTicket, target, proxy),
+                greeting = "${proxy.user.ifBlank { authTicket.username }}:${proxy.ticket}\n"
+            )
         }
     }
 
-    private fun handleIncomingData(ws: WebSocket, data: String, cols: Int, rows: Int) {
-        if (!handshakeComplete) {
-            if (data.startsWith("OK")) {
-                handshakeComplete = true
-                _state.value = ShellConnectionState.CONNECTED
-                // Send terminal dimensions: "1:COLS:ROWS:"
-                ws.send("1:$cols:$rows:")
-                startKeepAlive(ws)
+    /** One connection. When the next one is started, what this one still reports no longer counts. */
+    private inner class Session : WebSocketListener() {
+        private val characters = Utf8Chunks()
+        private var socket: WebSocket? = null
+        private var keepAlive: Job? = null
+        private var greeting = ""
+        private var answer = ""
+        private var isReady = false
 
-                val remainder = data.removePrefix("OK")
-                if (remainder.isNotEmpty()) {
-                    appendToBuffer(remainder)
-                }
-                return
-            } else {
-                // Unexpected auth response
-                _errorMessage.value = "Proxmox terminal handshake rejected: ${data.take(120)}"
-                _state.value = ShellConnectionState.ERROR
-                ws.close(1008, "Handshake failed")
-                return
+        fun open(client: OkHttpClient, request: Request, greeting: String) = synchronized(lock) {
+            if (session === this) {
+                this.greeting = greeting
+                socket = client.newWebSocket(request, this)
             }
         }
 
-        appendToBuffer(data)
-    }
+        fun send(frame: String) {
+            if (isReady) socket?.send(frame)
+        }
 
-    private fun appendToBuffer(chunk: String) {
-        synchronized(bufferLock) {
-            terminalBuffer.append(chunk)
-            _terminalOutput.value = terminalBuffer.toAnnotatedString()
-            _rawPlainText.value = terminalBuffer.toPlainText()
+        fun close() {
+            keepAlive?.cancel()
+            isReady = false
+            socket?.close(1000, null)
+        }
+
+        fun end(error: String?) = synchronized(lock) {
+            if (session === this) {
+                close()
+                session = null
+                _errorMessage.value = error
+                _state.value = if (error == null) ShellConnectionState.DISCONNECTED else ShellConnectionState.ERROR
+            }
+        }
+
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            webSocket.send(greeting) // "user:ticket\n" is the first thing that Proxmox wants to hear
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) = receive(webSocket, text)
+
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = receive(webSocket, characters.decode(bytes.toByteArray()))
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
+            end(null)
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = end(null)
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            val status = response?.let { " (HTTP ${it.code})" }.orEmpty()
+            end("The connection to the terminal was lost$status. ${t.localizedMessage.orEmpty()}".trim())
+        }
+
+        private fun receive(webSocket: WebSocket, data: String) = synchronized(lock) {
+            if (session !== this) return
+            if (isReady) return show(data)
+
+            answer += data
+            if (answer.length < 2) return
+            if (!answer.startsWith("OK")) return end("Proxmox did not open the terminal: ${answer.take(120)}")
+            isReady = true
+            socket = webSocket
+            send(sizeFrame())
+            keepAlive = scope.launch {
+                while (isActive) {
+                    delay(25_000)
+                    send("2")
+                }
+            }
+            _state.value = ShellConnectionState.CONNECTED
+            show(answer.drop(2))
         }
     }
 
-    private fun startKeepAlive(ws: WebSocket) {
-        stopKeepAlive()
-        keepAliveJob = scope.launch {
-            while (isActive) {
-                delay(25_000L)
-                // Proxmox pve-xtermjs keepalive ping frame is literal "2"
-                ws.send("2")
+    private fun sizeFrame() = "1:$cols:$rows:"
+
+    /** Called with the [lock]. Shows the output a few times a second, however fast it comes. */
+    private fun show(chunk: String) {
+        terminalBuffer.append(chunk)
+        if (publishing == null) {
+            publishing = scope.launch {
+                delay(40)
+                synchronized(lock) {
+                    publishing = null
+                    _terminalOutput.value = terminalBuffer.toAnnotatedString()
+                }
             }
         }
     }
 
-    private fun stopKeepAlive() {
-        keepAliveJob?.cancel()
-        keepAliveJob = null
-    }
-
-    fun sendInput(input: String) {
-        val ws = webSocket ?: return
-        if (!handshakeComplete || _state.value != ShellConnectionState.CONNECTED) return
-        val byteLen = input.toByteArray(Charsets.UTF_8).size
-        // Proxmox pve-xtermjs stdin frame: "0:<byte_length>:<data>"
-        ws.send("0:$byteLen:$input")
-    }
-
-    fun sendCommandLine(command: String) {
-        sendInput("$command\r")
-    }
-
-    fun sendResize(cols: Int, rows: Int) {
-        val ws = webSocket ?: return
-        if (!handshakeComplete || _state.value != ShellConnectionState.CONNECTED) return
-        ws.send("1:$cols:$rows:")
-    }
-
-    fun clearScreenBuffer() {
-        synchronized(bufferLock) {
-            terminalBuffer.clear()
-            _terminalOutput.value = AnnotatedString("")
-            _rawPlainText.value = ""
+    /** Tells the programs in the terminal how much fits on the screen. */
+    fun resize(cols: Int, rows: Int) = synchronized(lock) {
+        if (cols > 0 && rows > 0 && (cols != this.cols || rows != this.rows)) {
+            this.cols = cols
+            this.rows = rows
+            terminalBuffer.columns = cols
+            session?.send(sizeFrame())
         }
     }
 
-    private fun disconnectInternal(resetOutput: Boolean) {
-        stopKeepAlive()
-        handshakeComplete = false
-        webSocket?.close(1000, "Client closed")
-        webSocket = null
-        if (resetOutput) {
-            clearScreenBuffer()
-        }
+    fun sendInput(input: String) = synchronized(lock) {
+        session?.send("0:${input.toByteArray().size}:$input")
     }
 
-    fun disconnect() {
-        disconnectInternal(resetOutput = false)
-        _state.value = ShellConnectionState.DISCONNECTED
+    fun sendCommandLine(command: String) = sendInput("$command\r")
+
+    fun clearScreenBuffer() = synchronized(lock) {
+        terminalBuffer.clear()
+        _terminalOutput.value = AnnotatedString("")
     }
+
+    fun disconnect() = synchronized(lock) { session?.end(null) }
 
     fun destroy() {
-        disconnectInternal(resetOutput = false)
+        synchronized(lock) {
+            session?.close()
+            session = null
+        }
         scope.cancel()
+    }
+}
+
+/** Reads text that arrives in pieces, which can end in the middle of a character. */
+internal class Utf8Chunks {
+    private var rest = ByteArray(0)
+
+    fun decode(bytes: ByteArray): String {
+        val all = rest + bytes
+        var lead = all.size - 1
+        while (lead > 0 && lead > all.size - 4 && all[lead].toInt() and 0xC0 == 0x80) lead--
+        val length = when (if (lead < 0) 0 else all[lead].toInt() and 0xFF) {
+            in 0xF0..0xF7 -> 4
+            in 0xE0..0xEF -> 3
+            in 0xC0..0xDF -> 2
+            else -> 1
+        }
+        val end = if (length > 1 && lead + length > all.size) lead else all.size
+        rest = all.copyOfRange(end, all.size)
+        return String(all, 0, end, Charsets.UTF_8)
     }
 }
 
 /**
  * Lightweight ANSI/VT100 terminal output parser & line buffer for rendering Proxmox PTY streams
  * cleanly inside Jetpack Compose. Supports SGR colors, bold, CR/LF, backspace, OSC stripping,
- * and erase-display/erase-line control sequences.
+ * and erase-display/erase-line control sequences. Lines are broken after [columns] characters like in a real terminal,
+ * because the programs count on that when they move the cursor.
  */
-class AnsiTerminalBuffer(private val maxLines: Int = 450) {
+class AnsiTerminalBuffer(private val maxLines: Int = 450, var columns: Int = 80) {
 
     private data class StyledChar(
         val ch: Char,
@@ -238,6 +239,7 @@ class AnsiTerminalBuffer(private val maxLines: Int = 450) {
     private val lines = ArrayDeque<MutableList<StyledChar>>()
     private var currentLine = mutableListOf<StyledChar>()
     private var cursorCol = 0
+    private var isAtTop = false // the cursor was just sent to the first line
 
     private var currentFg: Color? = null
     private var currentBold: Boolean = false
@@ -251,6 +253,7 @@ class AnsiTerminalBuffer(private val maxLines: Int = 450) {
         lines.clear()
         currentLine = mutableListOf()
         cursorCol = 0
+        isAtTop = false
         parseState = ParseState.NORMAL
         seqBuffer.clear()
     }
@@ -279,14 +282,7 @@ class AnsiTerminalBuffer(private val maxLines: Int = 450) {
             '\r' -> {
                 cursorCol = 0
             }
-            '\n' -> {
-                lines.addLast(currentLine)
-                if (lines.size > maxLines) {
-                    lines.removeFirst()
-                }
-                currentLine = mutableListOf()
-                cursorCol = 0
-            }
+            '\n' -> startLine()
             '\b' -> {
                 if (cursorCol > 0) cursorCol--
             }
@@ -305,7 +301,19 @@ class AnsiTerminalBuffer(private val maxLines: Int = 450) {
         }
     }
 
+    private fun startLine() {
+        lines.addLast(currentLine)
+        if (lines.size > maxLines) {
+            lines.removeFirst()
+        }
+        currentLine = mutableListOf()
+        cursorCol = 0
+        isAtTop = false
+    }
+
     private fun putChar(ch: Char) {
+        isAtTop = false
+        if (cursorCol >= columns) startLine()
         val sc = StyledChar(ch, currentFg, currentBold)
         if (cursorCol < currentLine.size) {
             currentLine[cursorCol] = sc
@@ -372,7 +380,7 @@ class AnsiTerminalBuffer(private val maxLines: Int = 450) {
             'm' -> applySgr(params)
             'J' -> {
                 val mode = params.toIntOrNull() ?: 0
-                if (mode == 2 || mode == 3) {
+                if (mode == 2 || mode == 3 || mode == 0 && isAtTop) {
                     lines.clear()
                     currentLine = mutableListOf()
                     cursorCol = 0
@@ -394,28 +402,34 @@ class AnsiTerminalBuffer(private val maxLines: Int = 450) {
                     }
                 }
             }
-            'G' -> {
-                val col = (params.toIntOrNull() ?: 1) - 1
-                cursorCol = col.coerceAtLeast(0)
+            'H', 'f' -> {
+                val (row, col) = (params.split(";") + "").map { it.toIntOrNull() ?: 1 }
+                isAtTop = row <= 1
+                moveTo(col - 1)
             }
-            'C' -> {
-                val n = params.toIntOrNull() ?: 1
-                cursorCol += n
-            }
+            'G' -> moveTo((params.toIntOrNull() ?: 1) - 1)
+            'C' -> moveTo(cursorCol + count(params))
             'D' -> {
-                val n = params.toIntOrNull() ?: 1
-                cursorCol = (cursorCol - n).coerceAtLeast(0)
+                moveTo(cursorCol - count(params))
             }
-            'P' -> {
-                val n = params.toIntOrNull() ?: 1
-                repeat(n) {
-                    if (cursorCol < currentLine.size) {
-                        currentLine.removeAt(cursorCol)
-                    }
+            'P' -> repeat(count(params)) {
+                if (cursorCol < currentLine.size) {
+                    currentLine.removeAt(cursorCol)
                 }
+            }
+            '@' -> if (cursorCol < currentLine.size) {
+                repeat(count(params)) { currentLine.add(cursorCol, StyledChar(' ', null, false)) }
+                while (currentLine.size > columns) currentLine.removeAt(currentLine.lastIndex)
             }
         }
     }
+
+    /** Programs send numbers far beyond the edge to get to the edge. */
+    private fun moveTo(col: Int) {
+        cursorCol = col.coerceIn(0, columns - 1)
+    }
+
+    private fun count(params: String): Int = (params.toIntOrNull() ?: 1).coerceIn(1, columns)
 
     private fun applySgr(params: String) {
         if (params.isBlank()) {
@@ -439,26 +453,12 @@ class AnsiTerminalBuffer(private val maxLines: Int = 450) {
                 }
                 1 -> currentBold = true
                 22 -> currentBold = false
-                30 -> currentFg = Color(0xFF64748B) // black/muted gray for dark bg
-                31 -> currentFg = Color(0xFFF87171) // red
-                32 -> currentFg = Color(0xFF34D399) // green
-                33 -> currentFg = Color(0xFFFBBF24) // yellow
-                34 -> currentFg = Color(0xFF60A5FA) // blue
-                35 -> currentFg = Color(0xFFC084FC) // magenta
-                36 -> currentFg = Color(0xFF22D3EE) // cyan
-                37 -> currentFg = Color(0xFFE2E8F0) // white
-                39 -> currentFg = null              // default fg
-                90 -> currentFg = Color(0xFF94A3B8) // bright black
-                91 -> currentFg = Color(0xFFFCA5A5) // bright red
-                92 -> currentFg = Color(0xFF6EE7B7) // bright green
-                93 -> currentFg = Color(0xFFFDE047) // bright yellow
-                94 -> currentFg = Color(0xFF93C5FD) // bright blue
-                95 -> currentFg = Color(0xFFD8B4FE) // bright magenta
-                96 -> currentFg = Color(0xFF67E8F9) // bright cyan
-                97 -> currentFg = Color(0xFFFFFFFF) // bright white
+                in 30..37 -> currentFg = COLORS[code - 30]
+                39 -> currentFg = null
+                in 90..97 -> currentFg = COLORS[code - 90 + 8]
                 38 -> {
-                    // 256-color or truecolor foreground: skip extra params gracefully
                     if (i + 2 < codes.size && codes[i + 1] == 5) {
+                        currentFg = numberedColor(codes[i + 2])
                         i += 2
                     } else if (i + 4 < codes.size && codes[i + 1] == 2) {
                         currentFg = Color(
@@ -479,6 +479,18 @@ class AnsiTerminalBuffer(private val maxLines: Int = 450) {
             }
             i++
         }
+    }
+
+    /** The palette of 256 colors: the basic ones, a cube of 6 x 6 x 6 and shades of gray. */
+    private fun numberedColor(number: Int): Color? = when (number) {
+        in 0..15 -> COLORS[number]
+        in 16..231 -> {
+            fun level(step: Int) = if (step == 0) 0 else 55 + 40 * step
+            val n = number - 16
+            Color(level(n / 36), level(n / 6 % 6), level(n % 6))
+        }
+        in 232..255 -> (8 + 10 * (number - 232)).let { Color(it, it, it) }
+        else -> null
     }
 
     fun toPlainText(): String {
@@ -525,5 +537,13 @@ class AnsiTerminalBuffer(private val maxLines: Int = 450) {
             appendLine(line, addNewline = true)
         }
         appendLine(currentLine, addNewline = false)
+    }
+
+    private companion object {
+        /** Black to white, then the bright ones. Black is gray, to be seen on the dark background. */
+        val COLORS = listOf(
+            0xFF64748B, 0xFFF87171, 0xFF34D399, 0xFFFBBF24, 0xFF60A5FA, 0xFFC084FC, 0xFF22D3EE, 0xFFE2E8F0,
+            0xFF94A3B8, 0xFFFCA5A5, 0xFF6EE7B7, 0xFFFDE047, 0xFF93C5FD, 0xFFD8B4FE, 0xFF67E8F9, 0xFFFFFFFF
+        ).map { Color(it) }
     }
 }

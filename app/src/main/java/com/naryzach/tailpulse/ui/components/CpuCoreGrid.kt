@@ -35,7 +35,7 @@ fun CpuCoreGrid(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = "CPU CORE BREAKDOWN (${coreUsages.size} CORES)",
+            text = "CPU CORES (${coreUsages.size})",
             fontSize = 12.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,

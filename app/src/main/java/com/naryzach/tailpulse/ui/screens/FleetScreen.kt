@@ -5,13 +5,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,19 +26,17 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Thermostat
-import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -44,6 +44,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -53,10 +55,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.naryzach.tailpulse.data.ConnectionMode
 import com.naryzach.tailpulse.data.ServerHealthSnapshot
 import com.naryzach.tailpulse.data.ServerNode
 import com.naryzach.tailpulse.data.ServerType
@@ -64,11 +66,13 @@ import com.naryzach.tailpulse.data.TailscaleDevice
 import com.naryzach.tailpulse.data.formatByteSize
 import com.naryzach.tailpulse.data.formatStorageUsagePair
 import com.naryzach.tailpulse.data.formatUptimeShort
+import com.naryzach.tailpulse.data.state
+import com.naryzach.tailpulse.ui.components.LiveIndicator
 import com.naryzach.tailpulse.ui.components.MetricBar
+import com.naryzach.tailpulse.ui.components.ProblemBanner
 import com.naryzach.tailpulse.ui.components.StatusBadge
 import com.naryzach.tailpulse.ui.theme.AccentOrange
 import com.naryzach.tailpulse.ui.theme.AccentPurple
-import com.naryzach.tailpulse.ui.theme.AccentRed
 import com.naryzach.tailpulse.ui.theme.AccentYellow
 import com.naryzach.tailpulse.ui.theme.BgDark
 import com.naryzach.tailpulse.ui.theme.BorderDark
@@ -77,7 +81,6 @@ import com.naryzach.tailpulse.ui.theme.SecondaryTeal
 import com.naryzach.tailpulse.ui.theme.StatusOffline
 import com.naryzach.tailpulse.ui.theme.StatusOnline
 import com.naryzach.tailpulse.ui.theme.SurfaceDark
-import com.naryzach.tailpulse.ui.theme.SurfaceVariantDark
 import com.naryzach.tailpulse.ui.theme.TextMuted
 import com.naryzach.tailpulse.ui.theme.TextPrimary
 import com.naryzach.tailpulse.ui.theme.TextSecondary
@@ -85,7 +88,7 @@ import com.naryzach.tailpulse.ui.theme.TextSecondary
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FleetScreen(
-    servers: List<ServerNode>,
+    servers: List<ServerNode>?,
     snapshots: Map<String, ServerHealthSnapshot>,
     discoveredDevices: List<TailscaleDevice>,
     isRefreshing: Boolean,
@@ -99,62 +102,41 @@ fun FleetScreen(
     onConfigureDiscoveredDevice: (TailscaleDevice) -> Unit,
     onEditServer: (ServerNode) -> Unit
 ) {
-    val onlineCount = snapshots.values.count { it.isOnline }
-    val totalCount = servers.size
-    val totalGuests = snapshots.values.sumOf { it.guestCountRunning }
+    val serverList = servers.orEmpty()
+    val onlineCount = serverList.count { snapshots[it.id]?.isOnline == true }
+    val totalGuests = serverList.sumOf { snapshots[it.id]?.guestCountRunning ?: 0 }
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
+            TopAppBar(
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(if (onlineCount > 0) SecondaryTeal else if (totalCount == 0) PrimaryBlue else AccentYellow)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "TailPulse",
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                    }
+                    Text(
+                        text = "TailPulse",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 },
                 actions = {
-                    com.naryzach.tailpulse.ui.components.LiveIndicator(
-                        isLive = isLiveMode,
-                        onToggle = onToggleLiveMode,
-                        modifier = Modifier.padding(end = 4.dp)
-                    )
-                    IconButton(onClick = onOpenDiscovery) {
-                        Icon(
-                            imageVector = Icons.Default.Security,
-                            contentDescription = "Tailnet Discovery",
-                            tint = PrimaryBlue
-                        )
-                    }
+                    LiveIndicator(isLive = isLiveMode, onToggle = onToggleLiveMode)
                     IconButton(onClick = onOpenGuide) {
                         Icon(
                             imageVector = Icons.Default.HelpOutline,
-                            contentDescription = "Setup Guide",
+                            contentDescription = "Setup guide",
                             tint = TextSecondary
                         )
                     }
-                    IconButton(onClick = onRefresh) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh",
-                            tint = if (isRefreshing) PrimaryBlue else TextPrimary
-                        )
+                    IconButton(onClick = onRefresh, enabled = !isRefreshing) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(color = PrimaryBlue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        } else {
+                            Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = TextPrimary)
+                        }
                     }
                 },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = BgDark)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = BgDark)
             )
         },
         floatingActionButton = {
@@ -163,7 +145,7 @@ fun FleetScreen(
                 containerColor = PrimaryBlue,
                 contentColor = TextPrimary
             ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = "Add Server")
+                Icon(imageVector = Icons.Default.Add, contentDescription = "Add server")
             }
         },
         containerColor = BgDark
@@ -179,20 +161,13 @@ fun FleetScreen(
             item {
                 FleetStatsBanner(
                     onlineCount = onlineCount,
-                    totalCount = totalCount,
+                    totalCount = serverList.size,
                     totalGuests = totalGuests,
                     onOpenDiscovery = onOpenDiscovery
                 )
             }
 
-            // Unconfigured Tailnet Devices Section (if any were discovered)
-            val unconfigured = discoveredDevices.filter { dev ->
-                servers.none {
-                    it.host.equals(dev.tailscaleIpv4, ignoreCase = true) ||
-                            it.host.equals(dev.hostname, ignoreCase = true) ||
-                            it.host.equals(dev.name, ignoreCase = true)
-                }
-            }
+            val unconfigured = discoveredDevices.filter { it.isComputer && !it.isAmong(serverList) }
 
             if (unconfigured.isNotEmpty()) {
                 item {
@@ -203,17 +178,18 @@ fun FleetScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "DISCOVERED ON TAILNET (${unconfigured.size})",
+                                text = "FOUND ON THE TAILNET (${unconfigured.size})",
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                color = PrimaryBlue
+                                color = PrimaryBlue,
+                                modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = "Add Credentials",
-                                fontSize = 11.sp,
-                                color = TextMuted
-                            )
+                            if (unconfigured.size > 3) {
+                                TextButton(onClick = onOpenDiscovery) {
+                                    Text(text = "See all", fontSize = 12.sp, color = PrimaryBlue)
+                                }
+                            }
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -231,7 +207,7 @@ fun FleetScreen(
             // Configured Servers Section
             item {
                 Text(
-                    text = "MONITORED SERVERS",
+                    text = "SERVERS",
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
@@ -240,6 +216,9 @@ fun FleetScreen(
                 )
             }
 
+            if (servers == null) {
+                return@LazyColumn // They are being read.
+            }
             if (servers.isEmpty()) {
                 item {
                     EmptyFleetState(
@@ -282,29 +261,34 @@ fun FleetStatsBanner(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             StatItem(
-                label = "Nodes Online",
+                label = "Online",
                 value = "$onlineCount / $totalCount",
-                color = if (onlineCount == totalCount && totalCount > 0) SecondaryTeal else AccentYellow,
+                color = when {
+                    totalCount == 0 -> TextSecondary
+                    onlineCount == totalCount -> SecondaryTeal
+                    else -> AccentYellow
+                },
                 modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
+                    .align(Alignment.CenterVertically)
                     .width(1.dp)
                     .height(30.dp)
                     .background(BorderDark)
             )
             StatItem(
-                label = "VMs & LXCs",
-                value = "$totalGuests Active",
+                label = "Running guests",
+                value = "$totalGuests",
                 color = PrimaryBlue,
                 modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
+                    .align(Alignment.CenterVertically)
                     .width(1.dp)
                     .height(30.dp)
                     .background(BorderDark)
@@ -334,10 +318,12 @@ fun FleetStatsBanner(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Auto-Scan",
+                    text = "Find computers",
                     fontSize = 10.sp,
+                    lineHeight = 14.sp,
                     color = TextSecondary,
-                    maxLines = 1
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 6.dp)
                 )
             }
         }
@@ -359,8 +345,10 @@ fun StatItem(label: String, value: String, color: Color, modifier: Modifier = Mo
         Text(
             text = label,
             fontSize = 10.sp,
+            lineHeight = 14.sp,
             color = TextSecondary,
-            maxLines = 1
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 6.dp)
         )
     }
 }
@@ -413,23 +401,22 @@ fun UnconfiguredDeviceCard(
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(if (device.online) StatusOnline else StatusOffline)
+                                .background(if (device.isOnline) StatusOnline else StatusOffline)
                         )
                     }
                     Text(
-                        text = "${device.tailscaleIpv4} • ${device.os}",
+                        text = "${device.tailscaleIpv4} • ${device.systemName}",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = TextMuted
                     )
                 }
             }
@@ -438,17 +425,15 @@ fun UnconfiguredDeviceCard(
                 onClick = onConfigure,
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
                 shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier.defaultMinSize(minHeight = 32.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp)
             ) {
-                Icon(imageVector = Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(13.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(text = "Add Keys", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(text = "Add", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ServerCard(
     server: ServerNode,
@@ -456,7 +441,6 @@ fun ServerCard(
     onClick: () -> Unit,
     onEdit: () -> Unit
 ) {
-    val isOnline = snapshot?.isOnline == true
     val typeIcon: ImageVector = when (server.type) {
         ServerType.PROXMOX -> Icons.Default.Dns
         ServerType.WINDOWS -> Icons.Default.Computer
@@ -474,10 +458,10 @@ fun ServerCard(
     }
 
     val typeLabel = when (server.type) {
-        ServerType.PROXMOX -> if (server.connectionMode == ConnectionMode.DIRECT_SSH) "PVE (SSH)" else "PROXMOX VE"
-        ServerType.WINDOWS -> if (server.connectionMode == ConnectionMode.DIRECT_SSH) "WINDOWS (SSH)" else "WINDOWS"
-        ServerType.MACOS -> if (server.connectionMode == ConnectionMode.DIRECT_SSH) "MACOS (SSH)" else "MACOS"
-        ServerType.LINUX -> if (server.connectionMode == ConnectionMode.DIRECT_SSH) "LINUX (SSH)" else "LINUX"
+        ServerType.PROXMOX -> "PROXMOX VE"
+        ServerType.WINDOWS -> "WINDOWS"
+        ServerType.MACOS -> "macOS"
+        ServerType.LINUX -> "LINUX"
         ServerType.GENERIC_HOST -> "HOST"
     }
 
@@ -488,8 +472,7 @@ fun ServerCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = SurfaceDark)
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            // Header Row
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -518,57 +501,56 @@ fun ServerCard(
                         Text(
                             text = server.name,
                             fontSize = 16.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(
                                 text = typeLabel,
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                color = typeColor
-                            )
-                            Text(
-                                text = " • ${server.host}",
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = TextMuted,
+                                color = typeColor,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.align(Alignment.CenterVertically)
                             )
+                            StatusBadge(state = snapshot.state, pingMs = snapshot?.pingMs ?: 0)
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusBadge(
-                        isOnline = isOnline,
-                        pingMs = snapshot?.pingMs ?: 0
+                // The gear ends where the bars below end, its touch area reaches further.
+                IconButton(onClick = onEdit, modifier = Modifier.offset(x = 14.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Edit ${server.name}",
+                        tint = TextMuted,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Edit Configuration",
-                            tint = TextMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = server.host,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            ProblemBanner(snapshot, modifier = Modifier.padding(top = 12.dp))
 
-            if (isOnline && snapshot != null) {
-                // Metric Bars
+            if (snapshot?.metricsAt != null) {
+                Spacer(modifier = Modifier.height(12.dp))
                 MetricBar(
-                    title = "CPU Usage",
+                    title = "CPU",
                     percent = snapshot.cpuPercent,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
@@ -577,7 +559,7 @@ fun ServerCard(
                     formatStorageUsagePair(snapshot.ramUsedBytes, snapshot.ramTotalBytes)
                 } else ""
                 MetricBar(
-                    title = "RAM Usage",
+                    title = "RAM",
                     percent = snapshot.ramPercent,
                     detailText = ramDetail,
                     modifier = Modifier.padding(bottom = 8.dp)
@@ -585,9 +567,9 @@ fun ServerCard(
 
                 // Main Storage Drive Metric Bar (name, % used, space used / total, free space)
                 val storageTitle = if (snapshot.primaryStorageName.isNotBlank()) {
-                    "Storage • ${snapshot.primaryStorageName}"
+                    "Disk • ${snapshot.primaryStorageName}"
                 } else {
-                    "Main Storage"
+                    "Disk"
                 }
                 val storageUsageDetail = if (snapshot.primaryStorageTotalBytes > 0L) {
                     "${formatStorageUsagePair(snapshot.primaryStorageUsedBytes, snapshot.primaryStorageTotalBytes)} used"
@@ -605,12 +587,12 @@ fun ServerCard(
                 )
 
                 // Sub-info Row
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (server.type == ServerType.PROXMOX) {
                         val pveStatus = snapshot.rawPveStatus
@@ -618,9 +600,9 @@ fun ServerCard(
                             pveStatus != null && pveStatus.uptime > 0L -> "Up ${formatUptimeShort(pveStatus.uptime)}"
                             pveStatus != null && pveStatus.rootfs.total > 0L -> {
                                 val rootPct = pveStatus.rootfs.used.toFloat() / pveStatus.rootfs.total.toFloat() * 100f
-                                "RootFS: ${String.format("%.1f%%", rootPct)}"
+                                "Root ${String.format("%.1f%%", rootPct)}"
                             }
-                            else -> "Proxmox VE"
+                            else -> ""
                         }
                         Text(
                             text = leftLabel,
@@ -629,7 +611,11 @@ fun ServerCard(
                             color = TextSecondary
                         )
                         Text(
-                            text = "${snapshot.guestCountRunning} / ${snapshot.guestCountTotal} VMs/LXCs",
+                            text = when {
+                                snapshot.guestCountTotal > 0 -> "${snapshot.guestCountRunning} of ${snapshot.guestCountTotal} guests running"
+                                pveStatus != null -> "No guests"
+                                else -> ""
+                            },
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
@@ -642,14 +628,15 @@ fun ServerCard(
                         } else {
                             "Disk: ${String.format("%.1f%%", snapshot.diskPercent)}"
                         }
-                        val tempText = snapshot.avgTempCelsius?.let { String.format("%.1f°C", it) } ?: "Nominal"
+                        val heatText = snapshot.maxTempCelsius?.let { String.format("%.1f°C", it) }
+                            ?: "Slowed by heat".takeIf { snapshot.rawPulseMetrics?.thermalState == "limited" }
                         Text(
                             text = leftText,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             color = TextSecondary
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (heatText != null) Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Thermostat,
                                 contentDescription = null,
@@ -658,30 +645,13 @@ fun ServerCard(
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = tempText,
+                                text = heatText,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = TextSecondary
                             )
                         }
                     }
-                }
-            } else {
-                // Offline banner
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(SurfaceVariantDark)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = snapshot?.errorMessage ?: "Host unreachable. Verify Tailscale / credentials.",
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = AccentRed
-                    )
                 }
             }
         }
@@ -720,17 +690,18 @@ fun EmptyFleetState(
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "No Hardcoded Servers",
+                text = "No servers yet",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Auto-discover nodes online on your Tailnet, or manually add your Proxmox and Mac server credentials.",
+                text = "Let TailPulse find the computers on your tailnet, or add one yourself.",
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 color = TextSecondary,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 8.dp)
             )
 
@@ -751,7 +722,7 @@ fun EmptyFleetState(
                 ) {
                     Icon(imageVector = Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Auto-Discover on Tailnet", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Find on the tailnet", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = onAddServer,
@@ -762,7 +733,7 @@ fun EmptyFleetState(
                 ) {
                     Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Add Node Manually", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Add a server", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

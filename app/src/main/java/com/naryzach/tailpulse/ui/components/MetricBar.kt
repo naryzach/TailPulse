@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -32,6 +34,7 @@ import com.naryzach.tailpulse.ui.theme.SurfaceVariantDark
 import com.naryzach.tailpulse.ui.theme.TextMuted
 import com.naryzach.tailpulse.ui.theme.TextSecondary
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MetricBar(
     title: String,
@@ -98,10 +101,9 @@ fun MetricBar(
 
         if (detailText.isNotBlank() || subtitle.isNotBlank()) {
             Spacer(modifier = Modifier.height(3.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 if (subtitle.isNotBlank()) {
                     Text(
@@ -109,9 +111,7 @@ fun MetricBar(
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         color = TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp)
+                        modifier = Modifier.padding(end = 6.dp)
                     )
                 } else {
                     Spacer(modifier = Modifier.width(1.dp))
@@ -122,8 +122,7 @@ fun MetricBar(
                         text = detailText,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = TextMuted,
-                        maxLines = 1
+                        color = TextMuted
                     )
                 }
             }

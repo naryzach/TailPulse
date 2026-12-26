@@ -18,23 +18,28 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.naryzach.tailpulse.data.ServerState
+import com.naryzach.tailpulse.ui.theme.AccentYellow
 import com.naryzach.tailpulse.ui.theme.StatusOffline
 import com.naryzach.tailpulse.ui.theme.StatusOnline
 import com.naryzach.tailpulse.ui.theme.SurfaceVariantDark
+import com.naryzach.tailpulse.ui.theme.TextMuted
 import com.naryzach.tailpulse.ui.theme.TextPrimary
 import com.naryzach.tailpulse.ui.theme.TextSecondary
 
 @Composable
-fun StatusBadge(
-    isOnline: Boolean,
-    pingMs: Long = 0,
-    modifier: Modifier = Modifier
-) {
-    val dotColor = if (isOnline) StatusOnline else StatusOffline
-    val text = if (isOnline) {
-        if (pingMs > 0) "${pingMs}ms" else "ONLINE"
-    } else {
-        "OFFLINE"
+fun StatusBadge(state: ServerState, pingMs: Long, modifier: Modifier = Modifier) {
+    val dotColor = when (state) {
+        ServerState.CHECKING -> TextMuted
+        ServerState.ONLINE -> StatusOnline
+        ServerState.NO_DATA -> AccentYellow
+        ServerState.OFFLINE -> StatusOffline
+    }
+    val text = when (state) {
+        ServerState.CHECKING -> "CHECKING"
+        ServerState.ONLINE -> if (pingMs > 0) "${pingMs}ms" else "ONLINE"
+        ServerState.NO_DATA -> "NO DATA"
+        ServerState.OFFLINE -> "OFFLINE"
     }
 
     Row(
@@ -57,7 +62,8 @@ fun StatusBadge(
             lineHeight = 14.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
-            color = if (isOnline) TextPrimary else TextSecondary
+            color = if (state == ServerState.ONLINE) TextPrimary else TextSecondary,
+            maxLines = 1
         )
     }
 }

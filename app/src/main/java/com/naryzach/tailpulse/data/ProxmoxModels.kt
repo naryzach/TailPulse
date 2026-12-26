@@ -65,7 +65,7 @@ data class PveGuestItem(
     val name: String = "",
     val status: String = "stopped", // running, stopped, paused
     val cpu: Double = 0.0,
-    val cpus: Int = 1,
+    val cpus: Double = 1.0, // containers can be limited to a part of a core
     val mem: Long = 0,
     val maxmem: Long = 0,
     val disk: Long = 0,
@@ -174,7 +174,8 @@ data class PveDiskItem(
     val rpm: JsonElement? = null,
     val vendor: String = ""
 ) {
-    val wearoutPercent: Int?
+    /** 100 for a new SSD, 0 for a worn out one. The web page of Proxmox shows 100 minus this as "Wearout". */
+    val lifeLeftPercent: Int?
         get() {
             val raw = (wearout as? JsonPrimitive)?.contentOrNull?.trim() ?: return null
             if (raw.equals("N/A", ignoreCase = true) || raw.isBlank()) return null
@@ -187,8 +188,19 @@ data class PveServiceItem(
     val service: String = "",
     val name: String = "",
     val state: String = "",
-    val desc: String = ""
-)
+    val desc: String = "",
+    @SerialName("unit-state")
+    val unitState: String = ""
+) {
+    val isRunning: Boolean get() = state.equals("running", ignoreCase = true)
+
+    /**
+     * Not every service that stands still is a problem: some are turned off, some only run at the start, and corosync
+     * has nothing to do on a server that is not in a cluster.
+     */
+    val isProblem: Boolean
+        get() = state == "failed" || (!isRunning && state != "exited" && unitState == "enabled" && service != "corosync")
+}
 
 @Serializable
 data class PveTaskItem(
@@ -252,8 +264,8 @@ sealed class PveShellTarget {
     abstract val displaySubtitle: String
 
     data class HostNode(override val nodeName: String) : PveShellTarget() {
-        override val displayTitle: String = "$nodeName (Host Shell)"
-        override val displaySubtitle: String = "Proxmox VE Node Terminal"
+        override val displayTitle: String = nodeName
+        override val displaySubtitle: String = "Proxmox server"
     }
 
     data class LxcContainer(
@@ -262,7 +274,7 @@ sealed class PveShellTarget {
         val name: String
     ) : PveShellTarget() {
         override val displayTitle: String = "${name.ifBlank { "LXC $vmid" }} ($vmid)"
-        override val displaySubtitle: String = "LXC Container Shell • $nodeName"
+        override val displaySubtitle: String = "Container on $nodeName"
     }
 
     data class QemuVm(
@@ -271,7 +283,7 @@ sealed class PveShellTarget {
         val name: String
     ) : PveShellTarget() {
         override val displayTitle: String = "${name.ifBlank { "VM $vmid" }} ($vmid)"
-        override val displaySubtitle: String = "VM Serial Console • $nodeName"
+        override val displaySubtitle: String = "Serial console of a VM on $nodeName"
     }
 }
 
@@ -497,3 +509,17 @@ fun sanitizeProxmoxToken(rawUser: String, rawSecret: String): Pair<String, Strin
     return Pair(user, secret)
 }
 
+/** The system of a guest in plain words. Proxmox has one entry for each Windows and the server versions of its time. */
+fun pveSystemName(osType: String): String = when (osType) {
+    "", "other", "unmanaged" -> ""
+    "l26" -> "Linux"
+    "l24" -> "Linux 2.4"
+    "win11" -> "Windows 11/2022/2025"
+    "win10" -> "Windows 10/2016/2019"
+    "win8" -> "Windows 8/2012"
+    "win7" -> "Windows 7"
+    "wvista" -> "Windows Vista"
+    "wxp" -> "Windows XP"
+    "w2k", "w2k3", "w2k8" -> osType.replace("w2k", "Windows 200").let { if (osType == "w2k") "Windows 2000" else it }
+    else -> osType.replaceFirstChar { it.uppercase() }
+}
