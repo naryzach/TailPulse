@@ -113,6 +113,26 @@ class Parsing(unittest.TestCase):
                         f.write(text + "\n")
             self.assertEqual([{"label": "cpu-thermal", "tempCelsius": 51.2, "criticalCelsius": 100.0}], agent.linux_sensors(root))
 
+    def test_nvidia_and_extra_sensors(self):
+        self.assertEqual(
+            [{"label": "NVIDIA GeForce GTX 1660 Ti", "tempCelsius": 42.0, "criticalCelsius": 90.0}],
+            agent.parse_nvidia_smi("NVIDIA GeForce GTX 1660 Ti, 42\n"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "sensors.json")
+            with open(p, "w") as f:
+                json.dump([
+                    {"label": "SAS9300-16i C0 ROC", "tempCelsius": 53, "criticalCelsius": 90.0},
+                    {"label": "bad", "tempCelsius": 0},
+                ], f)
+            self.assertEqual(
+                [{"label": "SAS9300-16i C0 ROC", "tempCelsius": 53.0, "criticalCelsius": 90.0}],
+                agent.extra_sensors(p),
+            )
+            old = time.time() - 600
+            os.utime(p, (old, old))
+            self.assertEqual([], agent.extra_sensors(p, max_age=300.0))
+
 
 class ThisComputer(unittest.TestCase):
     """Measures the computer that runs the tests."""

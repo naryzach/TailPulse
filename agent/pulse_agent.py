@@ -351,9 +351,42 @@ def linux_sensors(root: str = "/sys/class") -> list:
         return sensor(f"{name} {label}".strip(), int(read_file(path)) / 1000.0, critical)
 
     # One sensor that cannot be read does not hide the others.
-    found = [attempt(None, zone, p) for p in sorted(glob.glob(f"{root}/thermal/thermal_zone*"))]
+    found = [attempt(None, chip, p) for p in sorted(glob.glob(f"{root}/hwmon/hwmon*/temp*_input"))]
     if not any(found):
-        found = [attempt(None, chip, p) for p in sorted(glob.glob(f"{root}/hwmon/hwmon*/temp*_input"))]
+        found = [attempt(None, zone, p) for p in sorted(glob.glob(f"{root}/thermal/thermal_zone*"))]
+    return [s for s in found if s]
+
+
+def parse_nvidia_smi(text: str) -> list:
+    found = []
+    for line in text.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 2:
+            found.append(attempt(None, lambda n=parts[0], t=parts[1]: sensor(n, float(t), 90.0)))
+    return [s for s in found if s]
+
+
+def nvidia_sensors() -> list:
+    if SYSTEM != "Linux":
+        return []
+    out = attempt("", run_tool, "nvidia-smi", "--query-gpu=name,temperature.gpu", "--format=csv,noheader,nounits")
+    return parse_nvidia_smi(out) if out else []
+
+
+def extra_sensors(path: str = "", max_age: float = 300.0) -> list:
+    """Optional sensors written by a privileged helper (e.g. HBA ROC temps from storcli64)."""
+    target = path or os.environ.get("PULSE_EXTRA_SENSORS", "/run/pulse-sensors.json")
+    if not target or not os.path.isfile(target):
+        return []
+    if max_age > 0 and time.time() - os.path.getmtime(target) > max_age:
+        return []
+    raw = json.loads(read_file(target))
+    if not isinstance(raw, list):
+        return []
+    found = []
+    for item in raw:
+        if isinstance(item, dict) and "label" in item and "tempCelsius" in item:
+            found.append(attempt(None, lambda i=item: sensor(str(i["label"]), float(i["tempCelsius"]), i.get("criticalCelsius"))))
     return [s for s in found if s]
 
 
@@ -369,7 +402,8 @@ def psutil_sensors() -> list:
 
 @keep(3)
 def read_temperatures() -> list:
-    return (attempt([], psutil_sensors) if psutil else []) or (linux_sensors() if SYSTEM == "Linux" else [])
+    base = (attempt([], psutil_sensors) if psutil else []) or (linux_sensors() if SYSTEM == "Linux" else [])
+    return base + attempt([], nvidia_sensors) + attempt([], extra_sensors)
 
 
 def parse_pmset(text: str) -> str:
