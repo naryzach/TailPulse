@@ -91,11 +91,13 @@ import com.naryzach.tailpulse.data.formatUptimeShort
 import com.naryzach.tailpulse.data.percentOf
 import com.naryzach.tailpulse.data.state
 import com.naryzach.tailpulse.ui.components.CommandBox
+import com.naryzach.tailpulse.ui.components.GpuMetricsCard
 import com.naryzach.tailpulse.ui.components.LiveIndicator
 import com.naryzach.tailpulse.ui.components.MetricBar
 import com.naryzach.tailpulse.ui.components.MetricGaugeCard
 import com.naryzach.tailpulse.ui.components.ProblemBanner
 import com.naryzach.tailpulse.ui.components.StatusBadge
+import com.naryzach.tailpulse.ui.components.ThermalSensorsCard
 import com.naryzach.tailpulse.ui.components.copyToClipboard
 import com.naryzach.tailpulse.ui.theme.AccentOrange
 import com.naryzach.tailpulse.ui.theme.AccentPurple
@@ -450,6 +452,22 @@ fun ProxmoxOverviewTab(
                             detailText = String.format("%.1f / %.1f GB", usedRootGb, totalRootGb)
                         )
                     }
+                }
+            }
+
+            // GPU & Hardware Sensors (from optional pulse_agent sidecar on port 9190)
+            val agentMetrics = snapshot.rawPulseMetrics
+            val gpus = agentMetrics?.gpus.orEmpty()
+            if (gpus.isNotEmpty()) {
+                item {
+                    GpuMetricsCard(gpus = gpus)
+                }
+            }
+
+            val sensors = agentMetrics?.temperatures.orEmpty()
+            if (sensors.isNotEmpty()) {
+                item {
+                    ThermalSensorsCard(sensors = sensors)
                 }
             }
 

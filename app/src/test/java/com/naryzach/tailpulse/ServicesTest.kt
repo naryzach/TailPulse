@@ -205,6 +205,30 @@ class ServicesTest {
         }
     }
 
+    @Test
+    fun parsesGpuMetricsAndMergesOptionalProxmoxSidecar() = runBlocking {
+        FakeAgent {
+            MockResponse().setBody(
+                """{"hostname":"pve","os":"Linux","temperatures":[{"label":"SAS9300-16i C0 ROC","tempCelsius":52.0,"criticalCelsius":90.0}],"gpus":[{"index":0,"name":"NVIDIA GeForce GTX 1660 Ti","utilizationPercent":12.5,"memoryUsedBytes":4249878528,"memoryTotalBytes":6442450944,"tempCelsius":43.0,"powerWatts":24.1,"powerLimitWatts":120.0,"pstate":"P2","fanPercent":47.0}]}"""
+            )
+        }.use { fakeAgent ->
+            val metrics = agent.fetchOptionalMetrics("localhost", fakeAgent.port)
+            assertNotNull(metrics)
+            assertEquals(1, metrics!!.gpus.size)
+            assertEquals("NVIDIA GeForce GTX 1660 Ti", metrics.gpus.single().name)
+            assertEquals(47.0f, metrics.gpus.single().fanPercent)
+            assertEquals("P2", metrics.gpus.single().pstate)
+
+            FakeProxmox().use { fakePve ->
+                val node = fakePve.node()
+                val (status, name) = proxmox.getNodeStatusWithResolvedName(node).getOrThrow()
+                val snap = null.withProxmox("pve", status, name, null, null, 3, pulseMetrics = metrics)
+                assertEquals(52.0f, snap.maxTempCelsius)
+                assertEquals(1, snap.rawPulseMetrics?.gpus?.size)
+            }
+        }
+    }
+
     // --- Tailscale ---
 
     private fun tailscale(vararg answers: MockResponse, test: suspend (TailscaleService, MockWebServer) -> Unit) = runBlocking {

@@ -357,6 +357,60 @@ def linux_sensors(root: str = "/sys/class") -> list:
     return [s for s in found if s]
 
 
+def _opt_float(value: str):
+    try:
+        return float(value.strip())
+    except (ValueError, AttributeError):
+        return None
+
+
+def parse_nvidia_gpus(text: str) -> list:
+    found = []
+    for line in text.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 6:
+            continue
+        idx = attempt(None, int, parts[0])
+        name = parts[1]
+        if idx is None or not name:
+            continue
+        util = _opt_float(parts[2]) or 0.0
+        mem_used_mib = _opt_float(parts[3]) or 0.0
+        mem_total_mib = _opt_float(parts[4]) or 0.0
+        temp = _opt_float(parts[5])
+        power = _opt_float(parts[6]) if len(parts) > 6 else None
+        power_limit = _opt_float(parts[7]) if len(parts) > 7 else None
+        pstate = parts[8] if len(parts) > 8 and parts[8] not in ("", "N/A", "[N/A]", "[Not Supported]") else ""
+        fan = _opt_float(parts[9]) if len(parts) > 9 else None
+        entry = {
+            "index": idx,
+            "name": name,
+            "utilizationPercent": round(util, 1),
+            "memoryUsedBytes": int(mem_used_mib * 1024 * 1024),
+            "memoryTotalBytes": int(mem_total_mib * 1024 * 1024),
+            "tempCelsius": round(temp, 1) if temp is not None else 0.0,
+            "powerWatts": round(power, 1) if power is not None else 0.0,
+            "powerLimitWatts": round(power_limit, 1) if power_limit is not None else 0.0,
+            "pstate": pstate,
+        }
+        if fan is not None:
+            entry["fanPercent"] = round(fan, 1)
+        found.append(entry)
+    return found
+
+
+@keep(3)
+def read_gpus() -> list:
+    if SYSTEM not in ("Linux", "Windows"):
+        return []
+    out = attempt(
+        "", run_tool, "nvidia-smi",
+        "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit,pstate,fan.speed",
+        "--format=csv,noheader,nounits",
+    )
+    return parse_nvidia_gpus(out) if out else []
+
+
 def parse_nvidia_smi(text: str) -> list:
     found = []
     for line in text.splitlines():
@@ -367,10 +421,9 @@ def parse_nvidia_smi(text: str) -> list:
 
 
 def nvidia_sensors() -> list:
-    if SYSTEM != "Linux":
-        return []
-    out = attempt("", run_tool, "nvidia-smi", "--query-gpu=name,temperature.gpu", "--format=csv,noheader,nounits")
-    return parse_nvidia_smi(out) if out else []
+    gpus = attempt([], read_gpus)
+    found = [sensor(g["name"], g["tempCelsius"], 90.0) for g in gpus if g.get("tempCelsius")]
+    return [s for s in found if s]
 
 
 def extra_sensors(path: str = "", max_age: float = 300.0) -> list:
@@ -459,6 +512,7 @@ def measure() -> dict:
         "loadAverage": [round(x, 2) for x in attempt((), lambda: os.getloadavg())],
         **attempt(memory(), read_memory),
         "temperatures": attempt([], read_temperatures),
+        "gpus": attempt([], read_gpus),
         "thermalState": attempt("", thermal_state),
         "partitions": attempt([], read_disks),
     }

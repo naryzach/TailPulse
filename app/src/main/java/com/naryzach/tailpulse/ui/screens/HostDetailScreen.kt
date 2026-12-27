@@ -61,11 +61,13 @@ import com.naryzach.tailpulse.data.state
 import com.naryzach.tailpulse.ui.AgentSetup
 import com.naryzach.tailpulse.ui.components.CommandBox
 import com.naryzach.tailpulse.ui.components.CpuCoreGrid
+import com.naryzach.tailpulse.ui.components.GpuMetricsCard
 import com.naryzach.tailpulse.ui.components.LiveIndicator
 import com.naryzach.tailpulse.ui.components.MetricBar
 import com.naryzach.tailpulse.ui.components.MetricGaugeCard
 import com.naryzach.tailpulse.ui.components.ProblemBanner
 import com.naryzach.tailpulse.ui.components.StatusBadge
+import com.naryzach.tailpulse.ui.components.ThermalSensorsCard
 import com.naryzach.tailpulse.ui.theme.AccentOrange
 import com.naryzach.tailpulse.ui.theme.AccentPurple
 import com.naryzach.tailpulse.ui.theme.AccentRed
@@ -479,49 +481,19 @@ fun HostDetailScreen(
                     }
                 }
 
+                // GPU Metrics Breakdown
+                val gpus = metrics.gpus
+                if (gpus.isNotEmpty()) {
+                    item {
+                        GpuMetricsCard(gpus = gpus)
+                    }
+                }
+
                 // Temperature Sensor Breakdown
                 val temps = metrics.temperatures
                 if (temps.isNotEmpty()) {
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = SurfaceDark)
-                        ) {
-                            Column(modifier = Modifier.padding(18.dp)) {
-                                Text(
-                                    text = "TEMPERATURE SENSORS",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextSecondary,
-                                    modifier = Modifier.padding(bottom = 14.dp)
-                                )
-                                temps.forEach { sensor ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 5.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = sensor.label,
-                                            fontSize = 13.sp,
-                                            color = TextPrimary,
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                        )
-                                        Text(
-                                            text = String.format("%.1f °C", sensor.tempCelsius),
-                                            fontSize = 13.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            color = temperatureColor(sensor)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        ThermalSensorsCard(sensors = temps)
                     }
                 }
             }

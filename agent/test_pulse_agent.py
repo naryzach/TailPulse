@@ -118,6 +118,23 @@ class Parsing(unittest.TestCase):
             [{"label": "NVIDIA GeForce GTX 1660 Ti", "tempCelsius": 42.0, "criticalCelsius": 90.0}],
             agent.parse_nvidia_smi("NVIDIA GeForce GTX 1660 Ti, 42\n"),
         )
+        gpus = agent.parse_nvidia_gpus(
+            "0, NVIDIA GeForce GTX 1660 Ti, 12, 4096, 6144, 43, 24.11, 120.00, P2, 47\n"
+            "1, Tesla T4, 0, 0, 15360, 35, 10.5, 70.0, P8, [N/A]\n"
+        )
+        self.assertEqual(2, len(gpus))
+        self.assertEqual(
+            {
+                "index": 0, "name": "NVIDIA GeForce GTX 1660 Ti",
+                "utilizationPercent": 12.0,
+                "memoryUsedBytes": 4096 * 1024 * 1024,
+                "memoryTotalBytes": 6144 * 1024 * 1024,
+                "tempCelsius": 43.0, "powerWatts": 24.1, "powerLimitWatts": 120.0,
+                "pstate": "P2", "fanPercent": 47.0,
+            },
+            gpus[0],
+        )
+        self.assertNotIn("fanPercent", gpus[1])
         with tempfile.TemporaryDirectory() as tmp:
             p = os.path.join(tmp, "sensors.json")
             with open(p, "w") as f:

@@ -94,6 +94,7 @@ class FleetViewModel @JvmOverloads constructor(
     private val failures = mutableMapOf<String, Failures>()
     private val details = mutableMapOf<String, Details>()
     private val tickets = mutableMapOf<String, CachedTicket>()
+    private val sidecarCooldownUntil = mutableMapOf<String, Long>()
 
     init {
         viewModelScope.launch {
@@ -113,6 +114,7 @@ class FleetViewModel @JvmOverloads constructor(
         checks.remove(serverId)?.cancel()
         details.remove(serverId)?.job?.cancel()
         failures.remove(serverId)
+        sidecarCooldownUntil.remove(serverId)
         tickets.remove(serverId)
         _snapshots.update { it - serverId }
     }
@@ -174,10 +176,27 @@ class FleetViewModel @JvmOverloads constructor(
             .getOrElse { return@coroutineScope Result.failure(it) }
         val pingMs = SystemClock.elapsedRealtime() - start
         val storageAnswer = async { proxmoxService.getStoragePools(server, node).getOrNull() }
+        val nowMs = SystemClock.elapsedRealtime()
+        val shouldProbeSidecar = nowMs >= (sidecarCooldownUntil[server.id] ?: 0L)
+        val sidecarAnswer = if (shouldProbeSidecar) {
+            async { agentService.fetchOptionalMetrics(server.address) }
+        } else {
+            null
+        }
         val guests = proxmoxService.getGuests(server, node).getOrNull()
         val storage = storageAnswer.await()
+        val sidecar = sidecarAnswer?.await()
+        if (shouldProbeSidecar) {
+            if (sidecar != null) {
+                sidecarCooldownUntil.remove(server.id)
+            } else {
+                sidecarCooldownUntil[server.id] = SystemClock.elapsedRealtime() + 60_000L
+            }
+        }
         if (guests != null && selectedServerId.value == server.id) fetchDetails(server, node, guests)
-        Result.success({ previous: ServerHealthSnapshot? -> previous.withProxmox(server.id, status, node, guests, storage, pingMs) })
+        Result.success({ previous: ServerHealthSnapshot? ->
+            previous.withProxmox(server.id, status, node, guests, storage, pingMs, pulseMetrics = sidecar)
+        })
     }
 
     /** The numbers from before stay, together with the time when they were measured. */
@@ -249,6 +268,7 @@ class FleetViewModel @JvmOverloads constructor(
 
     fun refreshServer(serverId: String) {
         details.remove(serverId)?.job?.cancel()
+        sidecarCooldownUntil.remove(serverId)
         _servers.value?.find { it.id == serverId }?.let { check(it) }
     }
 

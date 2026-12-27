@@ -46,13 +46,18 @@ fun ServerHealthSnapshot?.withProxmox(
     guests: List<PveGuestItem>?,
     storage: List<PveStorageItem>?,
     pingMs: Long,
-    now: Long = System.currentTimeMillis()
+    now: Long = System.currentTimeMillis(),
+    pulseMetrics: PulseMetrics? = null
 ): ServerHealthSnapshot {
     val previous = this ?: ServerHealthSnapshot(serverId, isOnline = true)
     val allGuests = guests ?: previous.pveGuests
     val pools = storage ?: previous.pveStorage
     val main = pools.filter { it.total > 0 }.maxWithOrNull(compareBy({ it.active }, { it.total }))
     val rootfs = status.rootfs
+    val mergedPulse = pulseMetrics ?: previous.rawPulseMetrics
+    val maxTemp = mergedPulse?.temperatures?.maxOfOrNull { it.tempCelsius }
+        ?: mergedPulse?.gpus?.filter { it.tempCelsius > 0f }?.maxOfOrNull { it.tempCelsius }
+        ?: previous.maxTempCelsius
     return previous.copy(
         isOnline = true,
         pingMs = pingMs,
@@ -67,8 +72,10 @@ fun ServerHealthSnapshot?.withProxmox(
         primaryStorageUsedBytes = main?.used ?: rootfs.used,
         primaryStorageTotalBytes = main?.total ?: rootfs.total,
         primaryStorageFreeBytes = main?.avail ?: rootfs.avail,
+        maxTempCelsius = maxTemp,
         guestCountRunning = allGuests.count { it.status.equals("running", ignoreCase = true) },
         guestCountTotal = allGuests.count { it.template == 0 },
+        rawPulseMetrics = mergedPulse,
         rawPveStatus = status,
         resolvedPveNodeName = nodeName,
         pveGuests = allGuests,

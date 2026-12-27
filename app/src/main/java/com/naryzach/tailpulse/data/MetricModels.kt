@@ -16,6 +16,20 @@ data class ThermalSensor(
 )
 
 @Serializable
+data class GpuMetrics(
+    val index: Int = 0,
+    val name: String = "",
+    val utilizationPercent: Float = 0f,
+    val memoryUsedBytes: Long = 0,
+    val memoryTotalBytes: Long = 0,
+    val tempCelsius: Float = 0f,
+    val powerWatts: Float = 0f,
+    val powerLimitWatts: Float = 0f,
+    val pstate: String = "",
+    val fanPercent: Float? = null
+)
+
+@Serializable
 data class StoragePartition(
     val mountpoint: String,
     val device: String,
@@ -48,6 +62,7 @@ data class PulseMetrics(
     val swapTotalBytes: Long = 0,
     val swapUsedBytes: Long = 0,
     val temperatures: List<ThermalSensor> = emptyList(),
+    val gpus: List<GpuMetrics> = emptyList(),
     val thermalState: String = "", // Macs only: "normal", or "limited" when slowed down by heat
     val partitions: List<StoragePartition> = emptyList(),
     val networkRxBytesSec: Long = 0,
